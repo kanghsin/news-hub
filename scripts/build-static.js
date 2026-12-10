@@ -1,7 +1,14 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const { CATEGORIES, LIFE_SUBTOPICS, COUNTRIES, DOMESTIC_PUBLISHERS } = require('../src/config/sources');
-const { db, stmts, RETENTION_MS, pruneExpired, getFacets } = require('../src/db/database');
+const {
+  db,
+  stmts,
+  DOMESTIC_RETENTION_DAYS,
+  getCutoffPair,
+  pruneExpired,
+  getFacets,
+} = require('../src/db/database');
 const { runScrapeCycle, getSchedulerStatus } = require('../src/scraper/newsScraper');
 const { getTodayTrending } = require('../src/scraper/trending');
 
@@ -48,11 +55,12 @@ async function hydrateFromPreviousStore() {
     const rows = await res.json();
     if (!Array.isArray(rows)) return 0;
 
-    const cutoff = Date.now() - RETENTION_MS;
+    const { domCutoff, intlCutoff } = getCutoffPair(DOMESTIC_RETENTION_DAYS);
     let restored = 0;
     for (const r of rows) {
       if (!r || !r.id || !r.url || !r.title) continue;
-      if (Number(r.published_at) < cutoff) continue;
+      const minTs = r.scope === 'domestic' ? domCutoff : intlCutoff;
+      if (Number(r.published_at) < minTs) continue;
       const info = stmts.insertArticle.run({
         id: r.id,
         url: r.url,
@@ -113,11 +121,17 @@ async function main() {
   fs.copyFileSync(path.join(PUBLIC_DIR, 'app.js'), path.join(DIST_DIR, 'app.js'));
   fs.writeFileSync(path.join(DIST_DIR, '.nojekyll'), '', 'utf8');
 
-  // Query all active 14-day articles
-  const cutoff = Date.now() - RETENTION_MS;
+  // Query all active articles (Taiwan 21 days, International 14 days)
+  const { domCutoff, intlCutoff } = getCutoffPair(DOMESTIC_RETENTION_DAYS);
   const allRows = db
-    .prepare('SELECT * FROM articles WHERE published_at >= ? ORDER BY published_at DESC LIMIT 2000')
-    .all(cutoff);
+    .prepare(
+      `SELECT * FROM articles
+       WHERE (scope = 'domestic' AND published_at >= ?)
+          OR (scope != 'domestic' AND published_at >= ?)
+       ORDER BY published_at DESC
+       LIMIT 3500`
+    )
+    .all(domCutoff, intlCutoff);
 
   const listItems = [];
   const storeRows = [];
@@ -201,7 +215,7 @@ async function main() {
     countries: COUNTRIES,
     domesticPublishers: DOMESTIC_PUBLISHERS,
     favoriteCountries: [],
-    facets: getFacets(14),
+    facets: getFacets(DOMESTIC_RETENTION_DAYS),
     status,
     generatedAt: now,
   };

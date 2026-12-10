@@ -10,6 +10,8 @@ const PUBLISHER_SELECTORS = {
   cna: ['.paragraph', '.centralContent .article', 'article'],
   cna_intl: ['.paragraph', '.centralContent .article', 'article'],
   ltn: ['.text[itemprop="articleBody"]', '.whitecon .text', '.content .text', 'article'],
+  yahoo_tw: ['.caas-body', 'article .caas-content-wrapper', 'article'],
+  rti: ['.article-box', '.news-content', 'article'],
   udn: ['.article-content__editor', 'section.article-content__editor', '#story_body_content', 'article'],
   pts: ['.post-article', '.article-content', 'article'],
   newtalk: ['#news_content', '.news_content', 'article'],

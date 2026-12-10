@@ -41,7 +41,7 @@ function isPrivateIp(ip) {
 
 app.get('/api/meta', (req, res) => {
   try {
-    const days = Number(req.query.days) || 14;
+    const days = Number(req.query.days) || 21;
     const facets = getFacets(days);
     const favoriteCountries = getFavoriteCountryCodes();
     const status = getSchedulerStatus();
@@ -78,7 +78,7 @@ app.get('/api/articles', (req, res) => {
       lifeSubtopic: req.query.lifeSubtopic || 'all',
       publisher: req.query.publisher || 'all',
       favoritesOnly: req.query.favoritesOnly === '1' || req.query.favoritesOnly === 'true',
-      days: Number(req.query.days) || 14,
+      days: Number(req.query.days) || 21,
       q: req.query.q || '',
       sort: req.query.sort || 'latest',
       page: Number(req.query.page) || 1,
@@ -215,7 +215,7 @@ app.listen(PORT, '127.0.0.1', () => {
   console.log(`  📰 全球脈動新聞觀測站 (PulseNews) 已啟動！`);
   console.log(`  🌐 網址: http://localhost:${PORT}`);
   console.log(`  ⏱️  自動排程: 每 10 分鐘自動抓取國內外最新新聞`);
-  console.log(`  📅 資料範圍: 保留並顯示 14 天內國內外新聞與全文圖片`);
+  console.log(`  📅 資料範圍: 台灣保留 21 天內 / 國外保留 14 天內新聞與全文圖片`);
   console.log(`=======================================================\n`);
   startScheduler();
 });

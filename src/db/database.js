@@ -5,8 +5,12 @@ const { LIFE_SUBTOPICS } = require('../config/sources');
 
 const DATA_DIR = path.join(__dirname, '..', '..', 'data');
 const DB_PATH = path.join(DATA_DIR, 'news.db');
-const RETENTION_DAYS = 14;
-const RETENTION_MS = RETENTION_DAYS * 24 * 60 * 60 * 1000;
+const DOMESTIC_RETENTION_DAYS = 21;
+const INTL_RETENTION_DAYS = 14;
+const RETENTION_DAYS = DOMESTIC_RETENTION_DAYS;
+const DOMESTIC_RETENTION_MS = DOMESTIC_RETENTION_DAYS * 24 * 60 * 60 * 1000;
+const INTL_RETENTION_MS = INTL_RETENTION_DAYS * 24 * 60 * 60 * 1000;
+const RETENTION_MS = DOMESTIC_RETENTION_MS;
 
 fs.mkdirSync(DATA_DIR, { recursive: true });
 
@@ -94,7 +98,11 @@ const stmts = {
     WHERE id = @id
   `),
   updateTrendScore: db.prepare('UPDATE articles SET trend_score = ?, keywords_json = ? WHERE id = ?'),
-  pruneOldArticles: db.prepare('DELETE FROM articles WHERE published_at < ?'),
+  pruneOldArticles: db.prepare(`
+    DELETE FROM articles
+    WHERE (scope = 'domestic' AND published_at < ?)
+       OR (scope != 'domestic' AND published_at < ?)
+  `),
   getFavoriteCountries: db.prepare('SELECT country_code, created_at FROM favorite_countries ORDER BY created_at ASC'),
   addFavoriteCountry: db.prepare('INSERT OR IGNORE INTO favorite_countries (country_code, created_at) VALUES (?, ?)'),
   removeFavoriteCountry: db.prepare('DELETE FROM favorite_countries WHERE country_code = ?'),
@@ -108,20 +116,36 @@ const stmts = {
   getPendingScrape: db.prepare(`
     SELECT id, url, title, summary, publisher_id, category, scope
     FROM articles
-    WHERE full_scraped = 0 AND published_at >= ?
+    WHERE full_scraped = 0
+      AND ((scope = 'domestic' AND published_at >= ?) OR (scope != 'domestic' AND published_at >= ?))
     ORDER BY published_at DESC
     LIMIT ?
   `),
-  countAllActive: db.prepare('SELECT COUNT(*) as total FROM articles WHERE published_at >= ?'),
+  countAllActive: db.prepare(`
+    SELECT COUNT(*) as total FROM articles
+    WHERE (scope = 'domestic' AND published_at >= ?)
+       OR (scope != 'domestic' AND published_at >= ?)
+  `),
 };
 
-function getCutoffMs(days = RETENTION_DAYS) {
-  return Date.now() - Math.min(days, RETENTION_DAYS) * 24 * 60 * 60 * 1000;
+function getCutoffPair(days = DOMESTIC_RETENTION_DAYS) {
+  const safeDays = Math.max(Number(days) || DOMESTIC_RETENTION_DAYS, 1);
+  const now = Date.now();
+  const domDays = Math.min(safeDays, DOMESTIC_RETENTION_DAYS);
+  const intlDays = Math.min(safeDays, INTL_RETENTION_DAYS);
+  return {
+    domCutoff: now - domDays * 24 * 60 * 60 * 1000,
+    intlCutoff: now - intlDays * 24 * 60 * 60 * 1000,
+  };
+}
+
+function getCutoffMs(days = DOMESTIC_RETENTION_DAYS) {
+  return Date.now() - Math.min(days, DOMESTIC_RETENTION_DAYS) * 24 * 60 * 60 * 1000;
 }
 
 function pruneExpired() {
-  const cutoff = Date.now() - RETENTION_MS;
-  const info = stmts.pruneOldArticles.run(cutoff);
+  const { domCutoff, intlCutoff } = getCutoffPair(DOMESTIC_RETENTION_DAYS);
+  const info = stmts.pruneOldArticles.run(domCutoff, intlCutoff);
   return Number(info.changes || 0);
 }
 
@@ -148,16 +172,16 @@ function queryArticles(opts = {}) {
     lifeSubtopic = 'all',
     publisher = 'all',
     favoritesOnly = false,
-    days = RETENTION_DAYS,
+    days = DOMESTIC_RETENTION_DAYS,
     q = '',
     sort = 'latest',
     page = 1,
     limit = 24,
   } = opts;
 
-  const cutoff = getCutoffMs(Number(days) || RETENTION_DAYS);
-  const where = ['published_at >= ?'];
-  const params = [cutoff];
+  const { domCutoff, intlCutoff } = getCutoffPair(days);
+  const where = ["((scope = 'domestic' AND published_at >= ?) OR (scope != 'domestic' AND published_at >= ?))"];
+  const params = [domCutoff, intlCutoff];
 
   if (scope === 'domestic' || scope === 'international') {
     where.push('scope = ?');
@@ -261,41 +285,42 @@ function queryArticles(opts = {}) {
   };
 }
 
-function getFacets(days = RETENTION_DAYS) {
-  const cutoff = getCutoffMs(Number(days) || RETENTION_DAYS);
+function getFacets(days = DOMESTIC_RETENTION_DAYS) {
+  const { domCutoff, intlCutoff } = getCutoffPair(days);
+  const activeCond = "((scope = 'domestic' AND published_at >= ?) OR (scope != 'domestic' AND published_at >= ?))";
 
   const byScope = db.prepare(`
-    SELECT scope, COUNT(*) as count FROM articles WHERE published_at >= ? GROUP BY scope
-  `).all(cutoff);
+    SELECT scope, COUNT(*) as count FROM articles WHERE ${activeCond} GROUP BY scope
+  `).all(domCutoff, intlCutoff);
 
   const byCountry = db.prepare(`
     SELECT country_code, country_name, region, scope, COUNT(*) as count
-    FROM articles WHERE published_at >= ?
+    FROM articles WHERE ${activeCond}
     GROUP BY country_code
     ORDER BY count DESC
-  `).all(cutoff);
+  `).all(domCutoff, intlCutoff);
 
   const byCategory = db.prepare(`
     SELECT category, category_label, COUNT(*) as count
-    FROM articles WHERE published_at >= ?
+    FROM articles WHERE ${activeCond}
     GROUP BY category
     ORDER BY count DESC
-  `).all(cutoff);
+  `).all(domCutoff, intlCutoff);
 
   const byDomesticPublisher = db.prepare(`
     SELECT publisher_id, publisher_name, COUNT(*) as count
     FROM articles
-    WHERE published_at >= ? AND scope = 'domestic'
+    WHERE scope = 'domestic' AND published_at >= ?
     GROUP BY publisher_id
     ORDER BY count DESC
-  `).all(cutoff);
+  `).all(domCutoff);
 
   const byRegion = db.prepare(`
     SELECT region, COUNT(*) as count
-    FROM articles WHERE published_at >= ?
+    FROM articles WHERE ${activeCond}
     GROUP BY region
     ORDER BY count DESC
-  `).all(cutoff);
+  `).all(domCutoff, intlCutoff);
 
   return {
     byScope,
@@ -363,8 +388,13 @@ function getRecentForCategoryTrending(category, hours = 48) {
 module.exports = {
   db,
   stmts,
+  DOMESTIC_RETENTION_DAYS,
+  INTL_RETENTION_DAYS,
+  DOMESTIC_RETENTION_MS,
+  INTL_RETENTION_MS,
   RETENTION_DAYS,
   RETENTION_MS,
+  getCutoffPair,
   getCutoffMs,
   pruneExpired,
   getFavoriteCountryCodes,

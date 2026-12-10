@@ -14,7 +14,7 @@
     publisher: 'all',
     category: 'all',
     lifeSubtopic: 'all',
-    days: 14,
+    days: 21,
     sort: 'latest',
     q: '',
     page: 1,
@@ -117,7 +117,7 @@
     const hours = Math.floor(mins / 60);
     if (hours < 24) return `${hours} 小時前`;
     const days = Math.floor(hours / 24);
-    if (days <= 14) return `${days} 天前`;
+    if (days <= 21) return `${days} 天前`;
     return new Date(ms).toLocaleDateString('zh-TW');
   }
 
@@ -178,9 +178,15 @@
   });
 
   // ==================== STATIC CLIENT-SIDE COMPUTATION ====================
+  function isWithinDaysWindow(article, days) {
+    const safeDays = Math.max(Number(days) || 21, 1);
+    const maxForScope = article.scope === 'domestic' ? Math.min(safeDays, 21) : Math.min(safeDays, 14);
+    const cutoff = Date.now() - maxForScope * 24 * 60 * 60 * 1000;
+    return article.published_at >= cutoff;
+  }
+
   function computeStaticFacets(articles, days) {
-    const cutoff = Date.now() - Math.min(days, 14) * 24 * 60 * 60 * 1000;
-    const active = articles.filter((a) => a.published_at >= cutoff);
+    const active = articles.filter((a) => isWithinDaysWindow(a, days));
 
     const scopeMap = new Map();
     const countryMap = new Map();
@@ -208,12 +214,11 @@
   }
 
   function queryStaticArticles() {
-    const cutoff = Date.now() - Math.min(state.days, 14) * 24 * 60 * 60 * 1000;
     const favSet = new Set(state.meta?.favoriteCountries || []);
     const qLower = state.q.trim().toLowerCase();
 
     let filtered = state.staticArticles.filter((a) => {
-      if (a.published_at < cutoff) return false;
+      if (!isWithinDaysWindow(a, state.days)) return false;
       if (state.scope === 'favorites') {
         if (!favSet.has(a.country_code)) return false;
       } else if (state.scope !== 'all' && a.scope !== state.scope) {
@@ -405,7 +410,7 @@
       : '首次抓取中';
 
     els.feedRunSummary.textContent =
-      `14天收錄 ${st.totalActiveArticles || 0} 篇 · 來源 ${st.workingFeeds || 0}/${st.totalFeeds || 0} · 更新於 ${lastTime}`;
+      `台灣21天・國外14天共 ${st.totalActiveArticles || 0} 篇 · 來源 ${st.workingFeeds || 0}/${st.totalFeeds || 0} · 更新於 ${lastTime}`;
 
     updateCountdownText();
   }
@@ -1090,7 +1095,7 @@
   }
 
   els.daysSelect.addEventListener('change', async () => {
-    state.days = Number(els.daysSelect.value) || 14;
+    state.days = Number(els.daysSelect.value) || 21;
     state.page = 1;
     if (IS_STATIC && state.meta) {
       state.meta.facets = computeStaticFacets(state.staticArticles, state.days);

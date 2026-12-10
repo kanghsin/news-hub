@@ -2,7 +2,15 @@ const crypto = require('node:crypto');
 const cheerio = require('cheerio');
 const Parser = require('rss-parser');
 const { FEEDS, COUNTRY_MAP } = require('../config/sources');
-const { stmts, RETENTION_MS, pruneExpired } = require('../db/database');
+const {
+  stmts,
+  DOMESTIC_RETENTION_DAYS,
+  INTL_RETENTION_DAYS,
+  DOMESTIC_RETENTION_MS,
+  INTL_RETENTION_MS,
+  getCutoffPair,
+  pruneExpired,
+} = require('../db/database');
 const { classifyArticle, extractKeywords } = require('./classifier');
 const { fetchAndExtractArticle, resolveUrl, USER_AGENT } = require('./articleExtractor');
 const { refreshAllTrendScores } = require('./trending');
@@ -147,7 +155,8 @@ async function fetchFeedXml(url, timeoutMs = 8000) {
 }
 
 async function ingestFeed(feedConfig) {
-  const cutoff = Date.now() - RETENTION_MS;
+  const retentionMs = feedConfig.scope === 'domestic' ? DOMESTIC_RETENTION_MS : INTL_RETENTION_MS;
+  const cutoff = Date.now() - retentionMs;
   const country = COUNTRY_MAP[feedConfig.countryCode] || COUNTRY_MAP.INTL;
 
   try {
@@ -344,8 +353,8 @@ async function runScrapeCycle(reason = 'scheduled', options = {}) {
     refreshAllTrendScores();
 
     // 4. Scrape full article text & images for newly added + pending articles (with hard time budget)
-    const cutoff = Date.now() - RETENTION_MS;
-    const pending = stmts.getPendingScrape.all(cutoff, maxFullScrape);
+    const { domCutoff, intlCutoff } = getCutoffPair(DOMESTIC_RETENTION_DAYS);
+    const pending = stmts.getPendingScrape.all(domCutoff, intlCutoff, maxFullScrape);
     const scrapeTargetsMap = new Map();
     for (const a of [...newlyInserted, ...pending]) {
       if (!scrapeTargetsMap.has(a.id)) scrapeTargetsMap.set(a.id, a);
@@ -433,15 +442,17 @@ function startScheduler() {
 }
 
 function getSchedulerStatus() {
-  const cutoff = Date.now() - RETENTION_MS;
-  const totalRow = stmts.countAllActive.get(cutoff);
+  const { domCutoff, intlCutoff } = getCutoffPair(DOMESTIC_RETENTION_DAYS);
+  const totalRow = stmts.countAllActive.get(domCutoff, intlCutoff);
   const runs = stmts.getLastRuns.all();
   const workingFeeds = Object.values(schedulerState.feedStats).filter((s) => s.ok).length;
 
   return {
     isRunning: schedulerState.isRunning,
     intervalMinutes: 10,
-    retentionDays: 14,
+    retentionDays: INTL_RETENTION_DAYS,
+    domesticRetentionDays: DOMESTIC_RETENTION_DAYS,
+    intlRetentionDays: INTL_RETENTION_DAYS,
     lastRunStartedAt: schedulerState.lastRunStartedAt,
     lastRunFinishedAt: schedulerState.lastRunFinishedAt,
     nextRunAt: schedulerState.nextRunAt,
