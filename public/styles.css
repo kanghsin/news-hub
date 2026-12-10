@@ -313,6 +313,105 @@ a {
   font-size: 0.8rem;
 }
 
+/* ==================== WELCOME COUNTRY PICKER MODAL ==================== */
+.welcome-modal-sheet {
+  max-width: 720px;
+}
+
+.welcome-modal-body {
+  padding: 20px 24px 26px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.welcome-desc {
+  font-size: 0.88rem;
+  color: var(--text-secondary);
+  line-height: 1.55;
+}
+
+.welcome-country-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
+  gap: 10px;
+}
+
+.welcome-country-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  padding: 14px 10px;
+  border-radius: 12px;
+  border: 1.5px solid var(--border);
+  background: var(--surface-alt);
+  text-align: center;
+  transition: transform 0.14s ease, border-color 0.16s ease, background 0.16s ease, box-shadow 0.16s ease;
+}
+
+.welcome-country-card:hover {
+  transform: translateY(-2px);
+  border-color: var(--accent-blue);
+  background: var(--surface);
+  box-shadow: var(--shadow-sm);
+}
+
+.welcome-country-card.active {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+
+.welcome-country-card.all-card {
+  grid-column: 1 / -1;
+  flex-direction: row;
+  gap: 10px;
+  padding: 12px 16px;
+  background: var(--surface);
+}
+
+.welcome-flag {
+  font-size: 1.7rem;
+  line-height: 1.1;
+}
+
+.welcome-name {
+  font-size: 0.94rem;
+  font-weight: 700;
+  color: var(--text);
+}
+
+.welcome-count {
+  font-size: 0.75rem;
+  color: var(--text-muted);
+}
+
+.welcome-remember-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.84rem;
+  color: var(--text-secondary);
+  padding-top: 8px;
+  border-top: 1px dashed var(--border);
+  cursor: pointer;
+  user-select: none;
+}
+
+.welcome-remember-row input {
+  width: 16px;
+  height: 16px;
+  accent-color: var(--accent-blue);
+  cursor: pointer;
+}
+
+@media (max-width: 640px) {
+  .welcome-country-grid {
+    grid-template-columns: repeat(2, 1fr);
+  }
+}
+
 /* ==================== SYNC STATUS MODAL ==================== */
 .sync-modal-sheet {
   max-width: 780px;

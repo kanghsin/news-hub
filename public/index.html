@@ -45,6 +45,7 @@
         <button class="btn-primary" id="manualScrapeBtn">
           <span class="btn-icon">↻</span> 立即抓取
         </button>
+        <button class="btn-ghost icon-only" id="openCountryPickerBtn" title="切換預設國家">🌍</button>
         <button class="btn-ghost icon-only" id="themeToggleBtn" title="切換深淺色模式">🌙</button>
       </div>
     </div>
@@ -244,6 +245,30 @@
             <div class="gallery-grid" id="galleryGrid"></div>
           </section>
         </article>
+      </div>
+    </div>
+  </div>
+
+  <!-- Country Welcome Picker Modal -->
+  <div class="modal-backdrop hidden" id="countryWelcomeModal" role="dialog" aria-modal="true" aria-labelledby="countryWelcomeTitle">
+    <div class="modal-sheet welcome-modal-sheet">
+      <div class="modal-topbar">
+        <div class="modal-badges">
+          <span class="live-badge">WELCOME</span>
+          <h2 id="countryWelcomeTitle" style="font-size:1.05rem; font-weight:800;">🌍 請選擇您想優先瀏覽的國家新聞</h2>
+        </div>
+        <div class="modal-actions">
+          <button class="modal-close" id="countryWelcomeCloseBtn" title="直接看全部國家 (ESC)">✕</button>
+        </div>
+      </div>
+
+      <div class="modal-body welcome-modal-body">
+        <p class="welcome-desc">點選任一國家後，系統將自動為您預設切換至該國家的新聞、專屬媒體與分類數量（之後隨時可於頁首 🌍 或篩選列更換）。</p>
+        <div class="welcome-country-grid" id="welcomeCountryGrid"></div>
+        <label class="welcome-remember-row">
+          <input type="checkbox" id="rememberCountryCheckbox" checked />
+          <span>記住我的預設國家（下次開啟自動套用，不再重複跳出彈窗）</span>
+        </label>
       </div>
     </div>
   </div>

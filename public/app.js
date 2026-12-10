@@ -6,6 +6,8 @@
   );
 
   const FAV_STORAGE_KEY = 'news_hub_fav_countries';
+  const DEFAULT_COUNTRY_KEY = 'news_hub_default_country';
+  const SKIP_WELCOME_KEY = 'news_hub_skip_country_welcome';
 
   const state = {
     scope: 'all', // 'all' | 'domestic' | 'international' | 'favorites'
@@ -40,6 +42,7 @@
     syncStatusLabel: document.getElementById('syncStatusLabel'),
     syncCountdown: document.getElementById('syncCountdown'),
     manualScrapeBtn: document.getElementById('manualScrapeBtn'),
+    openCountryPickerBtn: document.getElementById('openCountryPickerBtn'),
     themeToggleBtn: document.getElementById('themeToggleBtn'),
 
     trendingSection: document.getElementById('trendingSection'),
@@ -102,6 +105,10 @@
     lightboxImg: document.getElementById('lightboxImg'),
     lightboxCaption: document.getElementById('lightboxCaption'),
     lightboxClose: document.getElementById('lightboxClose'),
+    countryWelcomeModal: document.getElementById('countryWelcomeModal'),
+    countryWelcomeCloseBtn: document.getElementById('countryWelcomeCloseBtn'),
+    welcomeCountryGrid: document.getElementById('welcomeCountryGrid'),
+    rememberCountryCheckbox: document.getElementById('rememberCountryCheckbox'),
     syncModal: document.getElementById('syncModal'),
     syncModalCloseBtn: document.getElementById('syncModalCloseBtn'),
     syncModalRefreshBtn: document.getElementById('syncModalRefreshBtn'),
@@ -1324,6 +1331,103 @@
     }
   }
 
+  // ==================== WELCOME COUNTRY PICKER MODAL ====================
+  function applyDefaultCountrySelection(code) {
+    state.scope = 'all';
+    state.publisher = 'all';
+    state.page = 1;
+
+    if (!code || code === 'all') {
+      state.region = 'all';
+      state.country = 'all';
+    } else if (code === 'TW' || code === 'US' || code === 'INTL') {
+      state.region = 'all';
+      state.country = code;
+    } else {
+      const info = getCountryInfo(code);
+      state.region = info.region && info.region !== '全球' ? info.region : 'all';
+      state.country = code;
+    }
+  }
+
+  function renderWelcomeCountryGrid() {
+    if (!els.welcomeCountryGrid || !state.meta) return;
+    const countries = state.meta.countries || [];
+    const facets = state.meta.facets || {};
+    const countryCounts = Object.fromEntries(
+      (facets.byCountry || []).map((r) => [r.country_code, Number(r.count)])
+    );
+    const totalAll = Object.values(countryCounts).reduce((s, n) => s + n, 0);
+    const savedDefault = localStorage.getItem(DEFAULT_COUNTRY_KEY) || state.country || 'all';
+
+    const allCard = `
+      <button type="button" class="welcome-country-card all-card ${savedDefault === 'all' ? 'active' : ''}" data-welcome-country="all">
+        <span class="welcome-flag">🌐</span>
+        <span class="welcome-name">全部國家（國內外一次瀏覽）</span>
+        <span class="welcome-count">共 ${totalAll.toLocaleString()} 篇</span>
+      </button>
+    `;
+
+    const countryCards = countries
+      .map((c) => {
+        const cnt = countryCounts[c.code] || 0;
+        const isActive = savedDefault === c.code;
+        return `
+          <button type="button" class="welcome-country-card ${isActive ? 'active' : ''}" data-welcome-country="${esc(c.code)}">
+            <span class="welcome-flag">${c.flag}</span>
+            <span class="welcome-name">${esc(c.name)}</span>
+            <span class="welcome-count">${cnt.toLocaleString()} 篇新聞</span>
+          </button>`;
+      })
+      .join('');
+
+    els.welcomeCountryGrid.innerHTML = allCard + countryCards;
+  }
+
+  function openCountryWelcomeModal() {
+    if (!els.countryWelcomeModal) return;
+    renderWelcomeCountryGrid();
+    if (els.rememberCountryCheckbox) {
+      const skip = localStorage.getItem(SKIP_WELCOME_KEY);
+      els.rememberCountryCheckbox.checked = skip !== '0';
+    }
+    els.countryWelcomeModal.classList.remove('hidden');
+    document.body.style.overflow = 'hidden';
+  }
+
+  function closeCountryWelcomeModal() {
+    if (!els.countryWelcomeModal) return;
+    els.countryWelcomeModal.classList.add('hidden');
+    if (
+      els.articleModal.classList.contains('hidden') &&
+      els.syncModal.classList.contains('hidden')
+    ) {
+      document.body.style.overflow = '';
+    }
+  }
+
+  function handleWelcomeCountryPick(code) {
+    const remember = els.rememberCountryCheckbox ? els.rememberCountryCheckbox.checked : true;
+    try {
+      localStorage.setItem(DEFAULT_COUNTRY_KEY, code);
+      localStorage.setItem(SKIP_WELCOME_KEY, remember ? '1' : '0');
+    } catch {
+      // ignore storage errors
+    }
+
+    applyDefaultCountrySelection(code);
+    closeCountryWelcomeModal();
+    renderFilters();
+    fetchArticles();
+
+    if (code === 'all') {
+      showToast('已預設顯示全部國家新聞');
+    } else {
+      const c = getCountryInfo(code);
+      showToast(`已預設切換至「${c.flag} ${c.name}」新聞`);
+    }
+  }
+
   // ==================== FAVORITE COUNTRY TOGGLE ====================
   async function handleToggleFavoriteCountry(code) {
     if (IS_STATIC) {
@@ -1437,6 +1541,18 @@
     fetchArticles();
   });
 
+  if (els.openCountryPickerBtn) {
+    els.openCountryPickerBtn.addEventListener('click', openCountryWelcomeModal);
+  }
+  if (els.countryWelcomeCloseBtn) {
+    els.countryWelcomeCloseBtn.addEventListener('click', closeCountryWelcomeModal);
+  }
+  if (els.countryWelcomeModal) {
+    els.countryWelcomeModal.addEventListener('click', (e) => {
+      if (e.target === els.countryWelcomeModal) closeCountryWelcomeModal();
+    });
+  }
+
   if (els.syncPill) {
     els.syncPill.addEventListener('click', openSyncModal);
   }
@@ -1540,6 +1656,12 @@
   });
 
   document.addEventListener('click', (e) => {
+    const welcomeCountryBtn = e.target.closest('[data-welcome-country]');
+    if (welcomeCountryBtn) {
+      handleWelcomeCountryPick(welcomeCountryBtn.dataset.welcomeCountry);
+      return;
+    }
+
     const favBtn = e.target.closest('[data-fav-toggle]');
     if (favBtn) {
       e.stopPropagation();
@@ -1759,6 +1881,7 @@
       if (!els.imageLightbox.classList.contains('hidden')) closeLightbox();
       else if (!els.articleModal.classList.contains('hidden')) closeArticleModal();
       else if (els.syncModal && !els.syncModal.classList.contains('hidden')) closeSyncModal();
+      else if (els.countryWelcomeModal && !els.countryWelcomeModal.classList.contains('hidden')) closeCountryWelcomeModal();
     }
   });
 
@@ -1789,7 +1912,22 @@
     initTheme();
     initTrendingCollapseState();
     await Promise.all([fetchMeta(), fetchTrending()]);
-    await fetchArticles();
+
+    const savedCountry = localStorage.getItem(DEFAULT_COUNTRY_KEY);
+    const skipWelcome = localStorage.getItem(SKIP_WELCOME_KEY) === '1';
+
+    if (savedCountry && skipWelcome) {
+      applyDefaultCountrySelection(savedCountry);
+      renderFilters();
+      await fetchArticles();
+    } else {
+      if (savedCountry) {
+        applyDefaultCountrySelection(savedCountry);
+        renderFilters();
+      }
+      await fetchArticles();
+      openCountryWelcomeModal();
+    }
 
     setInterval(updateCountdownText, 1000);
     setInterval(pollStatus, IS_STATIC ? 30000 : 6000);
