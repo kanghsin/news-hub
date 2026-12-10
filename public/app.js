@@ -28,8 +28,11 @@
 
   const els = {
     brandHome: document.getElementById('brandHome'),
+    searchForm: document.getElementById('searchForm'),
     searchInput: document.getElementById('searchInput'),
+    searchSubmitBtn: document.getElementById('searchSubmitBtn'),
     clearSearchBtn: document.getElementById('clearSearchBtn'),
+    syncPill: document.getElementById('syncPill'),
     syncDot: document.getElementById('syncDot'),
     syncStatusLabel: document.getElementById('syncStatusLabel'),
     syncCountdown: document.getElementById('syncCountdown'),
@@ -64,6 +67,7 @@
     activeFilterChips: document.getElementById('activeFilterChips'),
     resetFiltersBtn: document.getElementById('resetFiltersBtn'),
 
+    feedSection: document.getElementById('feedSection'),
     feedStats: document.getElementById('feedStats'),
     feedRunSummary: document.getElementById('feedRunSummary'),
     articlesGrid: document.getElementById('articlesGrid'),
@@ -93,6 +97,12 @@
     lightboxImg: document.getElementById('lightboxImg'),
     lightboxCaption: document.getElementById('lightboxCaption'),
     lightboxClose: document.getElementById('lightboxClose'),
+    syncModal: document.getElementById('syncModal'),
+    syncModalCloseBtn: document.getElementById('syncModalCloseBtn'),
+    syncModalRefreshBtn: document.getElementById('syncModalRefreshBtn'),
+    syncStatsGrid: document.getElementById('syncStatsGrid'),
+    syncNewsHeading: document.getElementById('syncNewsHeading'),
+    syncNewsList: document.getElementById('syncNewsList'),
     backToTopBtn: document.getElementById('backToTopBtn'),
     toastContainer: document.getElementById('toastContainer'),
   };
@@ -362,11 +372,18 @@
         if (!res.ok) return;
         const freshMeta = await res.json();
         const st = freshMeta.status;
+        if (st) {
+          state.status = st;
+          renderStatus();
+        }
         if (st?.lastRunFinishedAt && st.lastRunFinishedAt !== state.lastKnownFinishAt) {
           state.lastKnownFinishAt = st.lastRunFinishedAt;
           showToast('偵測到最新新聞排程更新，已自動同步畫面！');
           await Promise.all([fetchMeta(true), fetchTrending(true)]);
           fetchArticles();
+        }
+        if (els.syncModal && !els.syncModal.classList.contains('hidden')) {
+          renderSyncModalContent();
         }
         return;
       }
@@ -377,6 +394,9 @@
       const prevRunning = state.status?.isRunning;
       state.status = st;
       renderStatus();
+      if (els.syncModal && !els.syncModal.classList.contains('hidden')) {
+        renderSyncModalContent();
+      }
 
       if (
         st.lastRunFinishedAt &&
@@ -1052,6 +1072,107 @@
     els.lightboxImg.src = '';
   }
 
+  // ==================== SYNC DETAILS MODAL ====================
+  function renderSyncModalContent() {
+    const st = state.status || {};
+    const lastFinish = st.lastRunFinishedAt ? formatFullDate(st.lastRunFinishedAt) : '首次抓取中';
+    const nextRun = st.nextRunAt ? formatFullDate(st.nextRunAt) : '每 10 分鐘自動排程';
+    const newCount = Number(st.lastNewCount || 0);
+    const updatedCount = Number(st.lastUpdatedCount || 0);
+    const prunedCount = Number(st.lastPrunedCount || 0);
+
+    els.syncStatsGrid.innerHTML = `
+      <div class="sync-stat-card">
+        <span class="sync-stat-label">排程狀態</span>
+        <span class="sync-stat-value green">${st.isRunning ? '抓取中...' : `每 ${st.intervalMinutes || 10} 分鐘自動抓取`}</span>
+      </div>
+      <div class="sync-stat-card">
+        <span class="sync-stat-label">本次新抓取新聞</span>
+        <span class="sync-stat-value accent">${newCount} 篇</span>
+      </div>
+      <div class="sync-stat-card">
+        <span class="sync-stat-label">本次全文與圖片更新</span>
+        <span class="sync-stat-value">${updatedCount} 篇</span>
+      </div>
+      <div class="sync-stat-card">
+        <span class="sync-stat-label">總收錄新聞（台21天/外14天）</span>
+        <span class="sync-stat-value">${(st.totalActiveArticles || 0).toLocaleString()} 篇</span>
+      </div>
+      <div class="sync-stat-card">
+        <span class="sync-stat-label">正常新聞來源</span>
+        <span class="sync-stat-value">${st.workingFeeds || 0} / ${st.totalFeeds || 0}</span>
+      </div>
+      <div class="sync-stat-card">
+        <span class="sync-stat-label">上次抓取完成</span>
+        <span class="sync-stat-value" style="font-size:0.88rem;">${esc(lastFinish)}</span>
+      </div>
+      <div class="sync-stat-card">
+        <span class="sync-stat-label">預計下次自動抓取</span>
+        <span class="sync-stat-value" style="font-size:0.88rem;">${esc(nextRun)}</span>
+      </div>
+      <div class="sync-stat-card">
+        <span class="sync-stat-label">過期自動清理</span>
+        <span class="sync-stat-value">${prunedCount} 篇</span>
+      </div>
+    `;
+
+    const freshList = Array.isArray(st.newArticles) && st.newArticles.length > 0 ? st.newArticles : [];
+    let displayList = freshList;
+    if (freshList.length > 0) {
+      els.syncNewsHeading.textContent = `🆕 本次抓取到的新新聞（共 ${newCount} 篇，顯示最新 ${freshList.length} 篇大綱）`;
+    } else {
+      const fallback =
+        Array.isArray(st.recentFetchedArticles) && st.recentFetchedArticles.length > 0
+          ? st.recentFetchedArticles
+          : (state.staticArticles || []).slice(0, 12);
+      displayList = fallback;
+      els.syncNewsHeading.textContent =
+        newCount === 0
+          ? '📋 本次檢查尚無新進新聞（以下為最近抓取到的新聞大綱）'
+          : `🆕 最新抓取到的新聞大綱（${displayList.length} 篇）`;
+    }
+
+    if (!displayList.length) {
+      els.syncNewsList.innerHTML =
+        '<div class="topic-placeholder" style="padding:18px; text-align:center;">目前尚無抓取紀錄，請點擊右上角「立即抓取 / 同步」。</div>';
+      return;
+    }
+
+    els.syncNewsList.innerHTML = displayList
+      .map((item) => {
+        const c = getCountryInfo(item.country_code);
+        const outline = (item.summary || '').trim() || '點擊查看完整新聞內容與圖片...';
+        return `
+          <div class="sync-news-item" data-sync-article-id="${esc(item.id)}">
+            <div class="sync-news-meta">
+              <span class="badge-cat cat-${esc(item.category || 'world')}">${esc(item.category_label || '新聞')}</span>
+              <span>${c.flag} ${esc(item.country_name || c.name)}</span>
+              <span style="font-weight:700; color:var(--accent-blue);">${esc(item.publisher_name || '')}</span>
+              <span>· ${formatRelativeTime(item.published_at)}</span>
+            </div>
+            <div class="sync-news-title">${esc(item.title)}</div>
+            <p class="sync-news-summary">${esc(outline)}</p>
+            <span class="sync-news-cta">點擊跳至該新聞全文 →</span>
+          </div>`;
+      })
+      .join('');
+  }
+
+  async function openSyncModal() {
+    els.syncModal.classList.remove('hidden');
+    document.body.style.overflow = 'hidden';
+    renderSyncModalContent();
+    await pollStatus();
+    renderSyncModalContent();
+  }
+
+  function closeSyncModal() {
+    els.syncModal.classList.add('hidden');
+    if (els.articleModal.classList.contains('hidden')) {
+      document.body.style.overflow = '';
+    }
+  }
+
   // ==================== FAVORITE COUNTRY TOGGLE ====================
   async function handleToggleFavoriteCountry(code) {
     if (IS_STATIC) {
@@ -1116,6 +1237,36 @@
   });
 
   let searchTimer = null;
+  function executeSearchAndJump() {
+    clearTimeout(searchTimer);
+    const val = els.searchInput.value.trim();
+    els.clearSearchBtn.classList.toggle('hidden', !val);
+
+    // Clear all current lower filters when user submits search via Enter or Search button
+    state.scope = 'all';
+    state.region = 'all';
+    state.country = 'all';
+    state.publisher = 'all';
+    state.category = 'all';
+    state.lifeSubtopic = 'all';
+    state.q = val;
+    state.page = 1;
+
+    renderFilters();
+    fetchArticles();
+
+    if (els.feedSection) {
+      els.feedSection.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
+  }
+
+  if (els.searchForm) {
+    els.searchForm.addEventListener('submit', (e) => {
+      e.preventDefault();
+      executeSearchAndJump();
+    });
+  }
+
   els.searchInput.addEventListener('input', () => {
     const val = els.searchInput.value;
     els.clearSearchBtn.classList.toggle('hidden', !val);
@@ -1124,7 +1275,7 @@
       state.q = val;
       state.page = 1;
       fetchArticles();
-    }, 260);
+    }, 300);
   });
 
   els.clearSearchBtn.addEventListener('click', () => {
@@ -1134,6 +1285,26 @@
     state.page = 1;
     fetchArticles();
   });
+
+  if (els.syncPill) {
+    els.syncPill.addEventListener('click', openSyncModal);
+  }
+  if (els.syncModalCloseBtn) {
+    els.syncModalCloseBtn.addEventListener('click', closeSyncModal);
+  }
+  if (els.syncModal) {
+    els.syncModal.addEventListener('click', (e) => {
+      if (e.target === els.syncModal) closeSyncModal();
+    });
+  }
+  if (els.syncModalRefreshBtn) {
+    els.syncModalRefreshBtn.addEventListener('click', async () => {
+      els.manualScrapeBtn.click();
+      setTimeout(() => {
+        if (!els.syncModal.classList.contains('hidden')) renderSyncModalContent();
+      }, 800);
+    });
+  }
 
   els.manualScrapeBtn.addEventListener('click', async () => {
     if (IS_STATIC) {
@@ -1337,6 +1508,17 @@
       return;
     }
 
+    const syncArtItem = e.target.closest('[data-sync-article-id]');
+    if (syncArtItem) {
+      const id = syncArtItem.dataset.syncArticleId;
+      closeSyncModal();
+      if (els.feedSection) {
+        els.feedSection.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      }
+      openArticleModal(id, false);
+      return;
+    }
+
     const card = e.target.closest('[data-article-id]');
     if (card) {
       openArticleModal(card.dataset.articleId, false);
@@ -1383,6 +1565,7 @@
     if (e.key === 'Escape') {
       if (!els.imageLightbox.classList.contains('hidden')) closeLightbox();
       else if (!els.articleModal.classList.contains('hidden')) closeArticleModal();
+      else if (els.syncModal && !els.syncModal.classList.contains('hidden')) closeSyncModal();
     }
   });
 

@@ -126,6 +126,14 @@ const stmts = {
     WHERE (scope = 'domestic' AND published_at >= ?)
        OR (scope != 'domestic' AND published_at >= ?)
   `),
+  getLatestFetched: db.prepare(`
+    SELECT id, title, summary, country_code, country_name, publisher_name, category, category_label, published_at, fetched_at
+    FROM articles
+    WHERE (scope = 'domestic' AND published_at >= ?)
+       OR (scope != 'domestic' AND published_at >= ?)
+    ORDER BY fetched_at DESC, published_at DESC
+    LIMIT ?
+  `),
 };
 
 function getCutoffPair(days = DOMESTIC_RETENTION_DAYS) {

@@ -40,6 +40,7 @@ const schedulerState = {
   lastNewCount: 0,
   lastUpdatedCount: 0,
   lastPrunedCount: 0,
+  lastNewArticleIds: [],
   lastError: '',
   feedStats: {},
   timer: null,
@@ -383,6 +384,7 @@ async function runScrapeCycle(reason = 'scheduled', options = {}) {
 
     schedulerState.lastRunFinishedAt = Date.now();
     schedulerState.lastNewCount = newlyInserted.length;
+    schedulerState.lastNewArticleIds = newlyInserted.slice(0, 30).map((a) => a.id);
     schedulerState.lastUpdatedCount = fullUpdated;
     schedulerState.lastPrunedCount = pruned;
     schedulerState.nextRunAt = Date.now() + SCRAPE_INTERVAL_MS;
@@ -447,6 +449,43 @@ function getSchedulerStatus() {
   const runs = stmts.getLastRuns.all();
   const workingFeeds = Object.values(schedulerState.feedStats).filter((s) => s.ok).length;
 
+  // Gather newly fetched articles from latest run (with refreshed summaries after full scrape)
+  let newArticlesPreview = [];
+  if (schedulerState.lastNewArticleIds.length > 0) {
+    for (const id of schedulerState.lastNewArticleIds.slice(0, 20)) {
+      const row = stmts.getArticleById.get(id);
+      if (row) {
+        newArticlesPreview.push({
+          id: row.id,
+          title: row.title,
+          summary: row.summary || (row.content_text || '').slice(0, 180),
+          country_code: row.country_code,
+          country_name: row.country_name,
+          publisher_name: row.publisher_name,
+          category: row.category,
+          category_label: row.category_label,
+          published_at: row.published_at,
+          fetched_at: row.fetched_at,
+        });
+      }
+    }
+  }
+  const latestFetchedFallback =
+    newArticlesPreview.length > 0
+      ? []
+      : stmts.getLatestFetched.all(domCutoff, intlCutoff, 12).map((row) => ({
+          id: row.id,
+          title: row.title,
+          summary: row.summary || '',
+          country_code: row.country_code,
+          country_name: row.country_name,
+          publisher_name: row.publisher_name,
+          category: row.category,
+          category_label: row.category_label,
+          published_at: row.published_at,
+          fetched_at: row.fetched_at,
+        }));
+
   return {
     isRunning: schedulerState.isRunning,
     intervalMinutes: 10,
@@ -464,6 +503,8 @@ function getSchedulerStatus() {
     totalFeeds: FEEDS.length,
     workingFeeds,
     recentRuns: runs.slice(0, 5),
+    newArticles: newArticlesPreview,
+    recentFetchedArticles: latestFetchedFallback,
   };
 }
 

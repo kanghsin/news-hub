@@ -148,10 +148,11 @@ a {
 .header-search {
   flex: 1;
   min-width: 240px;
-  max-width: 440px;
+  max-width: 480px;
   position: relative;
   display: flex;
   align-items: center;
+  gap: 6px;
 }
 
 .header-search .search-icon {
@@ -164,7 +165,7 @@ a {
 
 .header-search input {
   width: 100%;
-  padding: 9px 34px 9px 36px;
+  padding: 9px 92px 9px 36px;
   border-radius: 999px;
   border: 1px solid var(--border);
   background: var(--surface-alt);
@@ -181,7 +182,7 @@ a {
 
 .icon-clear {
   position: absolute;
-  right: 10px;
+  right: 64px;
   width: 22px;
   height: 22px;
   border-radius: 50%;
@@ -194,6 +195,22 @@ a {
 .icon-clear:hover {
   background: var(--border);
   color: var(--text);
+}
+
+.search-submit-btn {
+  position: absolute;
+  right: 4px;
+  padding: 6px 13px;
+  border-radius: 999px;
+  background: var(--accent-blue);
+  color: #fff;
+  font-size: 0.8rem;
+  font-weight: 600;
+  transition: opacity 0.15s, transform 0.15s;
+}
+
+.search-submit-btn:hover {
+  opacity: 0.92;
 }
 
 .header-actions {
@@ -212,6 +229,21 @@ a {
   border: 1px solid var(--border);
   font-size: 0.78rem;
   line-height: 1.25;
+  text-align: left;
+  transition: border-color 0.16s, background 0.16s, transform 0.14s, box-shadow 0.16s;
+}
+
+.sync-pill:hover {
+  border-color: var(--accent-blue);
+  background: var(--surface);
+  box-shadow: var(--shadow-sm);
+  transform: translateY(-1px);
+}
+
+.sync-chevron {
+  font-size: 0.75rem;
+  color: var(--text-muted);
+  margin-left: 2px;
 }
 
 .sync-text {
@@ -274,6 +306,138 @@ a {
   opacity: 0.6;
   cursor: wait;
   transform: none;
+}
+
+.btn-primary.small {
+  padding: 6px 11px;
+  font-size: 0.8rem;
+}
+
+/* ==================== SYNC STATUS MODAL ==================== */
+.sync-modal-sheet {
+  max-width: 780px;
+}
+
+.sync-modal-body {
+  padding: 20px 24px 28px;
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+
+.sync-stats-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 10px;
+}
+
+.sync-stat-card {
+  background: var(--surface-alt);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 12px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.sync-stat-label {
+  font-size: 0.75rem;
+  color: var(--text-muted);
+}
+
+.sync-stat-value {
+  font-size: 1.15rem;
+  font-weight: 800;
+  color: var(--text);
+}
+
+.sync-stat-value.accent {
+  color: var(--accent);
+}
+
+.sync-stat-value.green {
+  color: var(--green);
+}
+
+.sync-news-section {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.sync-news-header {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.sync-news-header h3 {
+  font-size: 1rem;
+  font-weight: 800;
+}
+
+.sync-news-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  max-height: 52vh;
+  overflow-y: auto;
+  padding-right: 4px;
+}
+
+.sync-news-item {
+  background: var(--surface-alt);
+  border: 1px solid var(--border);
+  border-radius: 11px;
+  padding: 12px 14px;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  transition: border-color 0.15s, background 0.15s, transform 0.14s;
+}
+
+.sync-news-item:hover {
+  border-color: var(--accent-blue);
+  background: var(--surface);
+  transform: translateX(3px);
+}
+
+.sync-news-meta {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 7px;
+  font-size: 0.75rem;
+  color: var(--text-muted);
+}
+
+.sync-news-title {
+  font-family: var(--font-serif);
+  font-size: 0.98rem;
+  font-weight: 700;
+  line-height: 1.4;
+  color: var(--text);
+}
+
+.sync-news-summary {
+  font-size: 0.84rem;
+  color: var(--text-secondary);
+  line-height: 1.55;
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.sync-news-cta {
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: var(--accent-blue);
+  align-self: flex-end;
 }
 
 .btn-ghost {
@@ -1541,7 +1705,7 @@ a {
     max-width: 100%;
     flex-basis: 100%;
   }
-  .sync-pill {
+  .sync-pill .sync-text small {
     display: none;
   }
 }

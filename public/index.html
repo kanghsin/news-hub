@@ -21,7 +21,7 @@
         </div>
       </div>
 
-      <div class="header-search">
+      <form class="header-search" id="searchForm">
         <span class="search-icon">🔍</span>
         <input
           type="search"
@@ -29,17 +29,19 @@
           placeholder="搜尋新聞標題、內文、關鍵字或媒體..."
           autocomplete="off"
         />
-        <button id="clearSearchBtn" class="icon-clear hidden" title="清除搜尋">✕</button>
-      </div>
+        <button type="button" id="clearSearchBtn" class="icon-clear hidden" title="清除搜尋">✕</button>
+        <button type="submit" id="searchSubmitBtn" class="search-submit-btn" title="清除下方篩選並搜尋跳至新聞欄">搜尋</button>
+      </form>
 
       <div class="header-actions">
-        <div class="sync-pill" id="syncPill" title="每 10 分鐘自動抓取最新新聞">
+        <button type="button" class="sync-pill" id="syncPill" title="點擊查看自動抓取資料與新進新聞大綱">
           <span class="pulse-dot" id="syncDot"></span>
           <div class="sync-text">
             <span id="syncStatusLabel">每 10 分鐘自動抓取</span>
             <small id="syncCountdown">載入排程狀態...</small>
           </div>
-        </div>
+          <span class="sync-chevron" aria-hidden="true">▾</span>
+        </button>
         <button class="btn-primary" id="manualScrapeBtn">
           <span class="btn-icon">↻</span> 立即抓取
         </button>
@@ -197,7 +199,7 @@
     </section>
 
     <!-- SECTION 3: 新聞清單 -->
-    <section class="feed-section" aria-label="新聞列表">
+    <section class="feed-section" id="feedSection" aria-label="新聞列表">
       <div class="feed-toolbar">
         <div class="feed-stats" id="feedStats">載入新聞中...</div>
         <div class="feed-right-info" id="feedRunSummary"></div>
@@ -251,6 +253,34 @@
             <div class="gallery-grid" id="galleryGrid"></div>
           </section>
         </article>
+      </div>
+    </div>
+  </div>
+
+  <!-- Sync Details & Newly Fetched News Modal -->
+  <div class="modal-backdrop hidden" id="syncModal" role="dialog" aria-modal="true" aria-labelledby="syncModalTitle">
+    <div class="modal-sheet sync-modal-sheet">
+      <div class="modal-topbar">
+        <div class="modal-badges">
+          <span class="live-badge">AUTO SCRAPER</span>
+          <h2 id="syncModalTitle" style="font-size:1.05rem; font-weight:800;">📡 自動抓取資料與最新進新聞</h2>
+        </div>
+        <div class="modal-actions">
+          <button class="btn-primary small" id="syncModalRefreshBtn">↻ 立即抓取 / 同步</button>
+          <button class="modal-close" id="syncModalCloseBtn" title="關閉 (ESC)">✕</button>
+        </div>
+      </div>
+
+      <div class="modal-body sync-modal-body">
+        <div class="sync-stats-grid" id="syncStatsGrid"></div>
+
+        <div class="sync-news-section">
+          <div class="sync-news-header">
+            <h3 id="syncNewsHeading">🆕 最新抓取到的新聞大綱</h3>
+            <small class="hint-text">點擊任一則新聞大綱即可直接跳至該篇完整文章</small>
+          </div>
+          <div class="sync-news-list" id="syncNewsList"></div>
+        </div>
       </div>
     </div>
   </div>
