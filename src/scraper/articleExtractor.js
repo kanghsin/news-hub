@@ -603,10 +603,9 @@ function extractFromHtml(html, pageUrl, publisherId = '') {
   };
 }
 
-async function fetchAndExtractArticle(url, publisherId = '') {
+async function fetchHtmlPage(url, timeoutMs = 9000) {
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 10000);
-
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
     let res = await fetch(url, {
       method: 'GET',
@@ -631,23 +630,292 @@ async function fetchAndExtractArticle(url, publisherId = '') {
     }
 
     if (!res.ok) {
-      return { success: false, error: `HTTP ${res.status}` };
+      return { ok: false, error: `HTTP ${res.status}` };
     }
 
     const contentType = res.headers.get('content-type') || '';
     if (!contentType.includes('html') && !contentType.includes('xml') && !contentType.includes('text')) {
-      return { success: false, error: `Unsupported content-type: ${contentType}` };
+      return { ok: false, error: `Unsupported content-type: ${contentType}` };
     }
 
     const arrayBuf = await res.arrayBuffer();
     const html = decodeHtmlBuffer(arrayBuf, contentType);
-    const finalUrl = res.url || url;
-    return extractFromHtml(html, finalUrl, publisherId);
+    return { ok: true, html, finalUrl: res.url || url };
   } catch (err) {
-    return { success: false, error: err.message || 'Fetch error' };
+    return { ok: false, error: err.message || 'Fetch error' };
   } finally {
     clearTimeout(timer);
   }
+}
+
+function getArticleSignature(urlStr) {
+  try {
+    const u = new URL(urlStr);
+    // Strip trailing page segments like /2, /page/2, _2.html, -2.html to find canonical article stem
+    let stem = u.pathname
+      .replace(/\/page\/\d+\/?$/i, '')
+      .replace(/\/p\d+\/?$/i, '')
+      .replace(/\/\d{1,2}\/?$/, '')
+      .replace(/[-_]\d{1,2}(\.(?:html?|aspx?|php))$/i, '$1')
+      .replace(/\/+$/, '');
+    // Extract longest numeric or slug ID token (e.g., 57933, 3149562, 2a29f2e7...)
+    const tokens = stem.split('/').filter(Boolean);
+    const lastToken = tokens[tokens.length - 1] || '';
+    return { hostname: u.hostname, stem, lastToken };
+  } catch {
+    return { hostname: '', stem: '', lastToken: '' };
+  }
+}
+
+function isSameArticlePaginationUrl(baseUrl, candidateUrl, expectedNextPage) {
+  try {
+    const baseU = new URL(baseUrl);
+    const candU = new URL(candidateUrl);
+    if (baseU.hostname !== candU.hostname) return false;
+    if (candU.href === baseU.href) return false;
+
+    const baseSig = getArticleSignature(baseUrl);
+    const candSig = getArticleSignature(candidateUrl);
+
+    // Must share either the same path stem OR the exact same non-trivial article ID token (e.g., /hk/articles/-/57933 vs /articles/-/57933?page=2)
+    const sameStem = baseSig.stem && candSig.stem && baseSig.stem === candSig.stem;
+    const sameIdToken =
+      baseSig.lastToken.length >= 5 &&
+      candSig.lastToken === baseSig.lastToken;
+
+    if (!sameStem && !sameIdToken) return false;
+
+    // Verify it actually advances to expectedNextPage (or a higher page number)
+    const nextStr = String(expectedNextPage);
+    for (const key of ['page', 'p', 'pg', 'pageNo', 'page_no']) {
+      const v = candU.searchParams.get(key);
+      if (v === nextStr) return true;
+    }
+
+    const pathPageRegex = new RegExp(
+      `(?:/page/${nextStr}/?$|/p${nextStr}/?$|/${nextStr}/?$|[-_]${nextStr}(?:\\.(?:html?|aspx?|php))?$)`,
+      'i'
+    );
+    if (pathPageRegex.test(candU.pathname)) return true;
+
+    return false;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Detect single-hop "Read Full Article / Continue Reading" gate links
+ * (e.g. Yahoo!ニュース pickup -> /articles/..., TBS NEWS DIG -> ?display=1).
+ */
+function findFullArticleGateUrl(html, pageUrl) {
+  const $ = cheerio.load(html);
+  const baseU = new URL(pageUrl);
+
+  // 1. Yahoo!ニュース pickup stub -> full article link
+  if (baseU.hostname === 'news.yahoo.co.jp' && baseU.pathname.startsWith('/pickup/')) {
+    let target = '';
+    $('a[href]').each((_, el) => {
+      if (target) return;
+      const href = $(el).attr('href') || '';
+      const txt = $(el).text().replace(/\s+/g, ' ').trim();
+      if (/記事全文を読む|続きを読む/.test(txt) && href.includes('/articles/')) {
+        target = resolveUrl(href, pageUrl);
+      }
+    });
+    if (target) return target;
+  }
+
+  // 2. TBS NEWS DIG / similar "?display=1" or "続きを読む" on the exact same article
+  let gateUrl = '';
+  $('a[href]').each((_, el) => {
+    if (gateUrl) return;
+    const href = $(el).attr('href') || '';
+    const txt = $(el).text().replace(/\s+/g, ' ').trim();
+    if (!href || href.startsWith('#') || href.startsWith('javascript:')) return;
+    if (/^(続きを読む|記事全文を読む|繼續閱讀|閱讀全文|查看全文|展開全文|Read full article|Continue reading)$/i.test(txt)) {
+      const abs = resolveUrl(href, pageUrl);
+      if (!abs || abs === pageUrl) return;
+      try {
+        const candU = new URL(abs);
+        if (candU.hostname !== baseU.hostname) return;
+        const baseSig = getArticleSignature(pageUrl);
+        const candSig = getArticleSignature(abs);
+        if (
+          candU.pathname === baseU.pathname ||
+          (baseSig.lastToken.length >= 5 && candSig.lastToken === baseSig.lastToken)
+        ) {
+          gateUrl = abs;
+        }
+      } catch {}
+    }
+  });
+
+  return gateUrl;
+}
+
+/**
+ * Detect the next-page URL of a multi-page paginated article (page 2, page 3, ...).
+ * Strictly ignores "next DIFFERENT article" links like 下一則 / 下一篇.
+ */
+function findNextPageUrl(html, currentUrl, baseUrl, currentPageNum, visited) {
+  const $ = cheerio.load(html);
+  const nextPageNum = currentPageNum + 1;
+  const candidates = [];
+
+  const maybePreserveLocalePrefix = (absUrl) => {
+    try {
+      const b = new URL(baseUrl);
+      const c = new URL(absUrl);
+      // Preserve /hk/ or /zh-tw/ locale prefix if site's pagination link dropped it (e.g. nippon.com)
+      const localeMatch = b.pathname.match(/^\/(hk|zh-tw|zh-hant|cn|tw)\//i);
+      if (localeMatch && b.hostname === c.hostname && !c.pathname.toLowerCase().startsWith(localeMatch[0].toLowerCase())) {
+        c.pathname = localeMatch[0].slice(0, -1) + c.pathname;
+        return c.href;
+      }
+    } catch {}
+    return absUrl;
+  };
+
+  $('link[rel="next"], a[href]').each((_, el) => {
+    const $el = $(el);
+    const href = $el.attr('href') || '';
+    if (!href || href.startsWith('#') || href.startsWith('javascript:')) return;
+
+    const rel = ($el.attr('rel') || '').toLowerCase();
+    const cls = ($el.attr('class') || '').toLowerCase();
+    const txt = $el.text().replace(/\s+/g, ' ').trim();
+
+    // Explicitly skip "next DIFFERENT article" links
+    if (/(下一則|下一篇|上一則|上一篇|前一篇|前一則|next article|next story|previous|前のページ|前へ)/i.test(txt)) {
+      return;
+    }
+
+    const rawAbs = resolveUrl(href, currentUrl);
+    if (!rawAbs) return;
+    const abs = maybePreserveLocalePrefix(rawAbs);
+    if (visited.has(abs) || visited.has(rawAbs)) return;
+
+    if (!isSameArticlePaginationUrl(baseUrl, abs, nextPageNum)) return;
+
+    let priority = 0;
+    if (rel === 'next') priority = 3;
+    else if (/^(下一頁|下頁|次頁|次へ|次のページ|次の頁|Next|Next Page|下一頁[：:])/i.test(txt)) priority = 3;
+    else if (txt === String(nextPageNum)) priority = 2;
+    else if (/(next|page|paginat)/i.test(cls)) priority = 2;
+    else priority = 1;
+
+    candidates.push({ url: abs, priority });
+  });
+
+  if (!candidates.length) return '';
+  candidates.sort((a, b) => b.priority - a.priority);
+  return candidates[0].url;
+}
+
+function mergeArticlePages(pageResults) {
+  if (pageResults.length === 1) return pageResults[0];
+
+  const allParagraphs = [];
+  const allHtmlParts = [];
+  const allImages = [];
+  const seenParagraphs = new Set();
+  const seenImages = new Set();
+
+  for (const res of pageResults) {
+    if (!res) continue;
+
+    // Deduplicate paragraphs verbatim across pages (e.g. if page 2 repeats the lead deck)
+    const pageLines = (res.contentText || '').split(/\n\n+/).filter(Boolean);
+    for (const line of pageLines) {
+      if (!seenParagraphs.has(line)) {
+        seenParagraphs.add(line);
+        allParagraphs.push(line);
+      }
+    }
+
+    if (res.contentHtml) {
+      // Remove duplicate paragraphs in HTML cleanly by parsing blocks
+      const $p = cheerio.load(`<div id="__root">${res.contentHtml}</div>`);
+      $p('#__root')
+        .children()
+        .each((_, el) => {
+          const outer = $p.html(el);
+          if (!allHtmlParts.includes(outer)) {
+            allHtmlParts.push(outer);
+          }
+        });
+    }
+
+    for (const img of res.images || []) {
+      if (img && img.url && !seenImages.has(img.url)) {
+        seenImages.add(img.url);
+        allImages.push(img);
+      }
+    }
+  }
+
+  const first = pageResults[0];
+  const contentText = allParagraphs.join('\n\n').trim();
+  return {
+    contentText,
+    contentHtml: allHtmlParts.join('\n'),
+    images: allImages.slice(0, 60),
+    coverImage: first.coverImage || (allImages[0] ? allImages[0].url : ''),
+    summary: first.summary || cleanText(allParagraphs[0] || '').slice(0, 320),
+    pagesScraped: pageResults.length,
+    success: contentText.length >= 40,
+  };
+}
+
+async function fetchAndExtractArticle(url, publisherId = '') {
+  const firstPage = await fetchHtmlPage(url, 9500);
+  if (!firstPage.ok) {
+    return { success: false, error: firstPage.error };
+  }
+
+  let activeHtml = firstPage.html;
+  let activeUrl = firstPage.finalUrl;
+
+  // Step 1: Follow single-hop full-article gate if page 1 is a summary stub (e.g. Yahoo JP pickup, TBS ?display=1)
+  const gateUrl = findFullArticleGateUrl(activeHtml, activeUrl);
+  if (gateUrl && gateUrl !== activeUrl) {
+    const gateRes = await fetchHtmlPage(gateUrl, 8000);
+    if (gateRes.ok) {
+      activeHtml = gateRes.html;
+      activeUrl = gateRes.finalUrl;
+    }
+  }
+
+  const pageResults = [extractFromHtml(activeHtml, activeUrl, publisherId)];
+  const visited = new Set([url, firstPage.finalUrl, activeUrl]);
+
+  // Step 2: Follow same-article pagination (Page 2, Page 3, ... up to 8 pages)
+  const MAX_PAGES = 8;
+  let currentHtml = activeHtml;
+  let currentUrl = activeUrl;
+
+  for (let pageNum = 1; pageNum < MAX_PAGES; pageNum++) {
+    const nextUrl = findNextPageUrl(currentHtml, currentUrl, activeUrl, pageNum, visited);
+    if (!nextUrl) break;
+    visited.add(nextUrl);
+
+    const nextRes = await fetchHtmlPage(nextUrl, 6500);
+    if (!nextRes.ok) break;
+    visited.add(nextRes.finalUrl);
+
+    const extracted = extractFromHtml(nextRes.html, nextRes.finalUrl, publisherId);
+    if (!extracted.contentText || extracted.contentText.length < 30) break;
+
+    // Guard against looping sites that serve page 1 content for ?page=2
+    if (extracted.contentText === pageResults[pageResults.length - 1].contentText) break;
+
+    pageResults.push(extracted);
+    currentHtml = nextRes.html;
+    currentUrl = nextRes.finalUrl;
+  }
+
+  return mergeArticlePages(pageResults);
 }
 
 module.exports = {

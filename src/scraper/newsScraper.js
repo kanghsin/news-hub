@@ -387,7 +387,7 @@ async function runScrapeCycle(reason = 'scheduled', options = {}) {
       try {
         return await Promise.race([
           scrapeFullArticleRecord(rec),
-          new Promise((resolve) => setTimeout(() => resolve(false), 7500)),
+          new Promise((resolve) => setTimeout(() => resolve(false), 18000)),
         ]);
       } catch {
         return false;

@@ -77,10 +77,12 @@ async function hydrateFromPreviousStore() {
         scope: r.scope || 'international',
       });
 
-      // Re-queue articles not yet scraped with verbatim extractor v2
+      // Re-queue articles not yet scraped with multi-page verbatim extractor v3
+      const multiPagePubs = new Set(['nippon', 'tbs', 'yahoo_jp', 'yomiuri', 'sankei', 'asahi', 'mainichi', 'spiegel', 'faz', 'thenewslens']);
       const needsRescrape =
         Number(r.full_scraped) === 0 ||
-        Number(r.extractor_v || 0) < 2;
+        Number(r.extractor_v || 0) < 2 ||
+        (multiPagePubs.has(r.publisher_id) && Number(r.extractor_v || 0) < 3);
 
       const info = stmts.insertArticle.run({
         id: r.id,
@@ -223,7 +225,7 @@ async function main() {
     storeRows.push({
       ...row,
       content_html: staticHtml,
-      extractor_v: row.full_scraped === 1 ? 2 : 0,
+      extractor_v: row.full_scraped === 1 ? 3 : 0,
     });
   }
 
