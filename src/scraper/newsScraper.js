@@ -16,6 +16,7 @@ const {
   fetchAndExtractArticle,
   decodeHtmlBuffer,
   cleanText,
+  isStrictNoise,
   escapeHtml,
   resolveUrl,
   USER_AGENT,
@@ -187,8 +188,10 @@ async function ingestFeed(feedConfig) {
       const existing = stmts.getArticleByUrl.get(url);
       if (existing) continue;
 
-      const rssFullText = stripHtmlText(item.contentEncoded || item.content || '');
-      const rssSummary = stripHtmlText(item.contentSnippet || item.summary || rssFullText).slice(0, 320);
+      const rawRssFull = stripHtmlText(item.contentEncoded || item.content || '');
+      const rssFullText = isStrictNoise(rawRssFull) ? '' : rawRssFull;
+      const rawRssSum = stripHtmlText(item.contentSnippet || item.summary || rssFullText).slice(0, 320);
+      const rssSummary = isStrictNoise(rawRssSum) ? '' : rawRssSum;
       const initialBody = rssFullText.length > rssSummary.length ? rssFullText : rssSummary;
       const rssImages = extractRssImages(item, url);
       const coverImage = rssImages[0] ? rssImages[0].url : '';
@@ -317,14 +320,27 @@ async function scrapeFullArticleRecord(record) {
     }
   }
   const bestCover = extracted?.coverImage || existingRow.cover_image || (dedup[0]?.url || '');
+  const safeExtractedText = extracted?.contentText && !isStrictNoise(extracted.contentText) ? extracted.contentText : '';
+  const safeExistingText = existingRow.content_text && !isStrictNoise(existingRow.content_text) ? existingRow.content_text : '';
+  const finalText = safeExtractedText.length >= safeExistingText.length ? safeExtractedText : safeExistingText;
+  const finalHtml =
+    safeExtractedText.length >= safeExistingText.length && safeExtractedText
+      ? extracted.contentHtml
+      : safeExistingText
+        ? existingRow.content_html
+        : '';
+  const safeExtractedSum = extracted?.summary && !isStrictNoise(extracted.summary) ? extracted.summary : '';
+  const safeExistingSum = existingRow.summary && !isStrictNoise(existingRow.summary) ? existingRow.summary : '';
+  const finalSummary = safeExtractedSum || safeExistingSum || '';
+
   stmts.updateFullContent.run({
     id: record.id,
-    content_html: extracted?.contentHtml || existingRow.content_html,
-    content_text: extracted?.contentText || existingRow.content_text,
-    summary: extracted?.summary || existingRow.summary,
+    content_html: finalHtml,
+    content_text: finalText,
+    summary: finalSummary,
     images_json: JSON.stringify(dedup.slice(0, 10)),
     cover_image: bestCover,
-    full_scraped: extracted?.contentText?.length > 40 ? 1 : -1,
+    full_scraped: safeExtractedText.length > 40 ? 1 : -1,
     category: existingRow.category,
     category_label: existingRow.category_label,
     keywords_json: existingRow.keywords_json,

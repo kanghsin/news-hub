@@ -12,7 +12,7 @@ const {
 const { runScrapeCycle, getSchedulerStatus } = require('../src/scraper/newsScraper');
 const { getTodayTrending } = require('../src/scraper/trending');
 const { classifyArticle } = require('../src/scraper/classifier');
-const { cleanText } = require('../src/scraper/articleExtractor');
+const { cleanText, isStrictNoise } = require('../src/scraper/articleExtractor');
 
 const ROOT_DIR = path.join(__dirname, '..');
 const PUBLIC_DIR = path.join(ROOT_DIR, 'public');
@@ -65,8 +65,13 @@ async function hydrateFromPreviousStore() {
       if (Number(r.published_at) < minTs) continue;
 
       const cleanedTitle = cleanText(r.title);
-      const cleanedSummary = cleanText(r.summary || '');
-      const cleanedText = cleanText(r.content_text || '');
+      const rawSummary = cleanText(r.summary || '');
+      const rawText = cleanText(r.content_text || '');
+      const isBadSummary = rawSummary.length > 0 && isStrictNoise(rawSummary);
+      const isBadText = rawText.length > 0 && isStrictNoise(rawText);
+      const cleanedSummary = isBadSummary ? '' : rawSummary;
+      const cleanedText = isBadText ? '' : rawText;
+      const cleanedHtml = isBadText ? '' : r.content_html || '';
 
       // Re-classify so newly added categories (like 氣象) apply immediately to archived articles
       const { category, categoryLabel } = classifyArticle({
@@ -77,19 +82,22 @@ async function hydrateFromPreviousStore() {
         scope: r.scope || 'international',
       });
 
-      // Re-queue articles not yet scraped with multi-page verbatim extractor v3
+      // Re-queue articles not yet scraped cleanly with v4 extractor (fixes Yahoo .atoms, RTHK .itemFullText, URL-only rows)
       const multiPagePubs = new Set(['nippon', 'tbs', 'yahoo_jp', 'yomiuri', 'sankei', 'asahi', 'mainichi', 'spiegel', 'faz', 'thenewslens']);
+      const fixedPubs = new Set(['yahoo_tw', 'yahoo_us', 'rthk']);
       const needsRescrape =
+        isBadText ||
         Number(r.full_scraped) === 0 ||
         Number(r.extractor_v || 0) < 2 ||
-        (multiPagePubs.has(r.publisher_id) && Number(r.extractor_v || 0) < 3);
+        (multiPagePubs.has(r.publisher_id) && Number(r.extractor_v || 0) < 3) ||
+        (fixedPubs.has(r.publisher_id) && (Number(r.extractor_v || 0) < 4 || cleanedText.length < 150));
 
       const info = stmts.insertArticle.run({
         id: r.id,
         url: r.url,
         title: cleanedTitle,
         summary: cleanedSummary,
-        content_html: r.content_html || '',
+        content_html: cleanedHtml,
         content_text: cleanedText,
         images_json: typeof r.images_json === 'string' ? r.images_json : JSON.stringify(r.images || []),
         cover_image: r.cover_image || '',
@@ -170,14 +178,16 @@ async function main() {
       images = [];
     }
 
-    const staticHtml = rewriteHtmlForStatic(row.content_html);
+    const safeSummary = row.summary && !isStrictNoise(row.summary) ? row.summary : '';
+    const safeText = row.content_text && !isStrictNoise(row.content_text) ? row.content_text : '';
+    const staticHtml = safeText ? rewriteHtmlForStatic(row.content_html) : '';
 
     // Lightweight index record for instant client-side filtering & search
     listItems.push({
       id: row.id,
       url: row.url,
       title: row.title,
-      summary: row.summary || '',
+      summary: safeSummary,
       cover_image: row.cover_image || '',
       image_count: images.length || (row.cover_image ? 1 : 0),
       scope: row.scope,
@@ -200,9 +210,9 @@ async function main() {
         id: row.id,
         url: row.url,
         title: row.title,
-        summary: row.summary || '',
+        summary: safeSummary,
         content_html: staticHtml,
-        content_text: row.content_text || '',
+        content_text: safeText,
         images,
         cover_image: row.cover_image || '',
         scope: row.scope,
@@ -224,8 +234,10 @@ async function main() {
     // Archive store record for rolling persistence across GitHub Actions runs
     storeRows.push({
       ...row,
+      summary: safeSummary,
+      content_text: safeText,
       content_html: staticHtml,
-      extractor_v: row.full_scraped === 1 ? 3 : 0,
+      extractor_v: row.full_scraped === 1 ? 4 : 0,
     });
   }
 

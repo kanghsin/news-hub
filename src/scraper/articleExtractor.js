@@ -12,7 +12,7 @@ const PUBLISHER_SELECTORS = {
   cna_intl: ['.centralContent .paragraph:not(.moreArticle):not(.appDownload)', '.paragraph:not(.moreArticle):not(.appDownload)', 'article'],
   ltn: ['.text[itemprop="articleBody"]', '.whitecon .text', '.content .text', '.text', 'article'],
   ltn_intl: ['.text[itemprop="articleBody"]', '.whitecon .text', '.content .text', '.text', 'article'],
-  yahoo_tw: ['.caas-body', 'article .caas-content-wrapper', 'article'],
+  yahoo_tw: ['.atoms', '.caas-body', 'article .caas-content-wrapper'],
   rti: ['.article-box', '.news-content', 'article .content', 'article'],
   udn: ['.article-content__editor', 'section.article-content__editor', '#story_body_content', 'article'],
   pts: ['.post-article', '.article-content', 'article'],
@@ -38,7 +38,7 @@ const PUBLISHER_SELECTORS = {
   scotusblog: ['.entry-content', '.post-content', 'article'],
   verge: ['.duet--article--article-body-component', 'article'],
   espn: ['.article-body', 'article'],
-  yahoo_us: ['.caas-body', 'article'],
+  yahoo_us: ['.atoms', '.caas-body', 'article .caas-content-wrapper'],
   techcrunch: ['.entry-content', '.article-content', 'article'],
   nhk: ['._1i1d7sh0', '.content--detail-body', '.body-text', 'section.content--detail-main'],
   asahi: ['.nfyQp', '.ArticleText', 'article'],
@@ -54,6 +54,7 @@ const PUBLISHER_SELECTORS = {
   france24: ['.t-content__body', 'article'],
   yonhap: ['.story-news', '.article-txt', 'article'],
   cna_sg: ['.text-long', '.content-wrapper', 'article'],
+  rthk: ['.itemFullText', '.itemIntroText'],
   abc_au: ['[data-component="ArticleBody"]', 'article'],
 };
 
@@ -88,8 +89,10 @@ const JUNK_IMAGE_PATTERNS = [
   /\.svg(\?|$)/i, /^data:/i,
 ];
 
-// Strictly skip ONLY raw JS/CSS code noise or pure standalone ad-prompt strings (never real news sentences!)
+// Strictly skip ONLY raw JS/CSS code noise, bare URLs, placeholder literals, or pure standalone ad-prompt strings (never real news sentences!)
 const STRICT_NON_ARTICLE_NOISE = [
+  /^https?:\/\/\S+$/i,
+  /^(none|null|undefined)$/i,
   /(function\s*\(|window\.__|document\.getElementById|@media\s*\()/,
   /^(不用抽|不用搶|點我下載APP|請繼續往下閱讀\.\.\.?|免費訂閱|立即訂閱)$/,
   /^(Copyright NHK|番組や記事を見るには「ご利用にあたって」)/i,
@@ -270,8 +273,8 @@ function findBestContainers($, publisherId) {
     let totalLen = 0;
     $matches.each((_, el) => {
       const $el = $(el);
-      const t = $el.text().replace(/\s+/g, ' ').trim();
-      if (t.length >= 25) {
+      const t = $el.text().replace(/https?:\/\/\S+/gi, '').replace(/\s+/g, ' ').trim();
+      if (t.length >= 25 && !isStrictNoise(t)) {
         validEls.push($el);
         totalLen += t.length;
       }
@@ -350,11 +353,12 @@ function extractFromHtml(html, pageUrl, publisherId = '') {
     });
   }
 
-  const metaDescription = cleanText(
+  const rawMetaDesc = cleanText(
     $('meta[property="og:description"]').attr('content') ||
       $('meta[name="description"]').attr('content') ||
       ''
   );
+  const metaDescription = isStrictNoise(rawMetaDesc) ? '' : rawMetaDesc;
 
   // Extract JSON-LD articleBody / image if present
   let jsonLdBody = '';
@@ -416,6 +420,7 @@ function extractFromHtml(html, pageUrl, publisherId = '') {
   }
 
   for (const $container of containers) {
+    const startParagraphCount = paragraphs.length;
     $container.find('h2, h3, h4, p, li, blockquote, table, figure, figcaption, img').each((_, el) => {
       const tag = (el.tagName || '').toLowerCase();
       const $el = $(el);
@@ -528,6 +533,24 @@ function extractFromHtml(html, pageUrl, publisherId = '') {
         }
       }
     });
+
+    // Fallback for containers that place direct text + <br> without wrapping <p> tags (e.g., RTHK .itemFullText)
+    if (paragraphs.length === startParagraphCount) {
+      const $clone = $container.clone();
+      $clone.find('script, style, figure, figcaption, table, nav, aside').remove();
+      $clone.find('br').replaceWith('\n');
+      const directLines = $clone
+        .text()
+        .split(/\r?\n+/)
+        .map((line) => cleanText(line))
+        .filter((line) => line.length > 0 && !isStrictNoise(line));
+      for (const text of directLines) {
+        if (seenExactText.has(text)) continue;
+        seenExactText.add(text);
+        blocks.push({ type: 'paragraph', text });
+        paragraphs.push(text);
+      }
+    }
   }
 
   const domTextLen = paragraphs.join('\n').length;
@@ -923,6 +946,7 @@ module.exports = {
   extractFromHtml,
   decodeHtmlBuffer,
   cleanText,
+  isStrictNoise,
   escapeHtml,
   resolveUrl,
   USER_AGENT,
