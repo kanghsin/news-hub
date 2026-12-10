@@ -4,23 +4,22 @@ const USER_AGENT =
   'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
 
 /**
- * Publisher-specific CSS selectors for main article body (ordered by specificity)
+ * Publisher-specific CSS selectors for main article body (ordered by specificity).
+ * Designed to capture the COMPLETE verbatim article without dropping paragraphs.
  */
 const PUBLISHER_SELECTORS = {
-  cna: ['.paragraph', '.centralContent .article', 'article'],
-  cna_intl: ['.paragraph', '.centralContent .article', 'article'],
-  ltn: ['.text[itemprop="articleBody"]', '.whitecon .text', '.content .text', 'article'],
-  ltn_intl: ['.text[itemprop="articleBody"]', '.whitecon .text', '.content .text', 'article'],
-  ettoday: ['.story[itemprop="articleBody"]', '.story', 'article'],
-  ettoday_intl: ['.story[itemprop="articleBody"]', '.story', 'article'],
-  newtalk: ['#news_content', '.news_content', 'article'],
-  newtalk_intl: ['#news_content', '.news_content', 'article'],
+  cna: ['.centralContent .paragraph:not(.moreArticle):not(.appDownload)', '.paragraph:not(.moreArticle):not(.appDownload)', 'article'],
+  cna_intl: ['.centralContent .paragraph:not(.moreArticle):not(.appDownload)', '.paragraph:not(.moreArticle):not(.appDownload)', 'article'],
+  ltn: ['.text[itemprop="articleBody"]', '.whitecon .text', '.content .text', '.text', 'article'],
+  ltn_intl: ['.text[itemprop="articleBody"]', '.whitecon .text', '.content .text', '.text', 'article'],
   yahoo_tw: ['.caas-body', 'article .caas-content-wrapper', 'article'],
   rti: ['.article-box', '.news-content', 'article .content', 'article'],
   udn: ['.article-content__editor', 'section.article-content__editor', '#story_body_content', 'article'],
   pts: ['.post-article', '.article-content', 'article'],
   newtalk: ['#news_content', '.news_content', 'article'],
+  newtalk_intl: ['#news_content', '.news_content', 'article'],
   ettoday: ['.story[itemprop="articleBody"]', '.story', 'article'],
+  ettoday_intl: ['.story[itemprop="articleBody"]', '.story', 'article'],
   thenewslens: ['section.article-body', '.article-body', '.article-content', '#article-content', 'article'],
   technews: ['.indent', '.entry-content', 'article'],
   twreporter: ['.article-body', 'article'],
@@ -73,30 +72,29 @@ const GENERIC_SELECTORS = [
   '.entry-content',
 ];
 
+// Only remove strictly non-article technical/ad/navigation chrome — NEVER remove article body wrappers!
 const REMOVE_SELECTORS = [
   'script', 'style', 'noscript', 'iframe', 'svg', 'form', 'button', 'input', 'nav', 'footer',
-  'header', 'aside', '.ad', '.ads', '.advert', '.advertisement', '.related', '.recommend',
-  '.share', '.social', '.comment', '.comments', '.breadcrumb', '.breadcrumbs', '.tag', '.tags',
-  '.newsletter', '.subscribe', '.sidebar', '.promo', '.more-news', '.read-more', '.author-bio',
-  '[aria-hidden="true"]', '[role="complementary"]', '[role="navigation"]', '.boxTitle',
-  '.suggest', '.ext_link', '.fb-like', '.line-it-button', '.appE1121', '.before_ir', '.after_ir',
-  '.related-news', '.more_news', '.photo_pop', '.copyright',
+  'aside', '.ad', '.ads', '.advert', '.advertisement', '.moreArticle', '.appDownload',
+  '.appE1121', '.comment', '.comments', '.breadcrumb', '.breadcrumbs', '.sidebar',
+  '[aria-hidden="true"]', '[role="complementary"]', '[role="navigation"]',
+  '.fb-like', '.line-it-button', '.related-news', '.more_news', '.suggest',
 ];
 
 const JUNK_IMAGE_PATTERNS = [
   /logo/i, /icon/i, /avatar/i, /sprite/i, /pixel/i, /spacer/i, /blank/i, /placeholder/i,
   /button/i, /badge/i, /banner-ad/i, /doubleclick/i, /googlesyndication/i, /facebook\.com\/tr/i,
-  /analytics/i, /1x1/i, /loading\.gif/i, /emoji/i, /share/i, /line_icon/i, /fb_icon/i,
+  /analytics/i, /1x1/i, /loading\.gif/i, /emoji/i, /line_icon/i, /fb_icon/i,
   /\.svg(\?|$)/i, /^data:/i,
 ];
 
-const BOILERPLATE_PATTERNS = [
-  /^(延伸閱讀|相關新聞|看更多|更多新聞|立即訂閱|追蹤我們|記者.+報導$)/,
-  /(不用抽|不用搶|點我下載APP|按我看活動辦法|一手掌握經濟脈動|請見自由時報|請繼續往下閱讀)/,
-  /(日経の記事利用サービスについて|企業での記事共有や会議資料への転載)/,
-  /(Copyright NHK|番組や記事を見るには「ご利用にあたって」|All rights reserved\.?$)/i,
-  /^(▲|▼)$/,
+// Strictly skip ONLY raw JS/CSS code noise or pure standalone ad-prompt strings (never real news sentences!)
+const STRICT_NON_ARTICLE_NOISE = [
   /(function\s*\(|window\.__|document\.getElementById|@media\s*\()/,
+  /^(不用抽|不用搶|點我下載APP|請繼續往下閱讀\.\.\.?|免費訂閱|立即訂閱)$/,
+  /^(Copyright NHK|番組や記事を見るには「ご利用にあたって」)/i,
+  /^日経の記事利用サービスについて$/,
+  /^企業での記事共有や会議資料への転載/,
 ];
 
 function normalizeEncodingName(raw) {
@@ -120,10 +118,6 @@ function countReplacementChars(str) {
   return count;
 }
 
-/**
- * Robust HTML buffer decoder supporting UTF-8, Big5, Shift_JIS, EUC-JP, GB18030, EUC-KR
- * Inspects HTTP Content-Type header, HTML <meta charset>, and falls back cleanly on U+FFFD mojibake.
- */
 function decodeHtmlBuffer(arrayBuf, contentType = '') {
   const bytes = new Uint8Array(arrayBuf);
   const headAscii = Buffer.from(bytes.subarray(0, Math.min(bytes.length, 3072))).toString('latin1');
@@ -148,7 +142,6 @@ function decodeHtmlBuffer(arrayBuf, contentType = '') {
 
   let decoded = tryDecode(declared) || tryDecode('utf-8') || '';
 
-  // If UTF-8 produced mojibake replacement chars, test common CJK legacy encodings
   if (declared === 'utf-8' && countReplacementChars(decoded) >= 3) {
     let bestText = decoded;
     let bestBad = countReplacementChars(decoded);
@@ -168,13 +161,9 @@ function decodeHtmlBuffer(arrayBuf, contentType = '') {
   return decoded;
 }
 
-/**
- * Decode any HTML entities and strip control/mojibake characters from text.
- */
 function cleanText(raw) {
   if (!raw) return '';
   let s = String(raw);
-  // Decode lingering HTML entities cleanly via cheerio if any '&' exists
   if (s.includes('&') && /&(?:#\d+|#x[0-9a-f]+|[a-z]+);/i.test(s)) {
     try {
       s = cheerio.load(`<span>${s}</span>`)('span').text();
@@ -185,13 +174,13 @@ function cleanText(raw) {
   return s
     .replace(/[\x00-\x08\x0B\x0C\x0E-\x1F\u200B-\u200D\uFEFF\uFFFD]/g, '')
     .replace(/\u00A0/g, ' ')
-    .replace(/\s+/g, ' ')
+    .replace(/[ \t]+/g, ' ')
     .trim();
 }
 
-function isBoilerplateParagraph(text) {
-  if (!text || text.length < 10) return true;
-  for (const pat of BOILERPLATE_PATTERNS) {
+function isStrictNoise(text) {
+  if (!text) return true;
+  for (const pat of STRICT_NON_ARTICLE_NOISE) {
     if (pat.test(text)) return true;
   }
   return false;
@@ -237,7 +226,7 @@ function isLikelyContentImage(url, $img) {
   if ($img) {
     const w = parseInt($img.attr('width') || '0', 10);
     const h = parseInt($img.attr('height') || '0', 10);
-    if ((w > 0 && w < 90) || (h > 0 && h < 70)) return false;
+    if ((w > 0 && w < 80) || (h > 0 && h < 60)) return false;
   }
   return true;
 }
@@ -269,81 +258,75 @@ function extractImageUrlFromEl($img, baseUrl) {
   return '';
 }
 
-function findBestContainer($, publisherId) {
+function findBestContainers($, publisherId) {
   const specific = PUBLISHER_SELECTORS[publisherId] || [];
-  const candidates = [...specific, ...GENERIC_SELECTORS];
 
+  // First try publisher-specific selectors; if a selector matches multiple sibling body blocks (e.g. CNA .paragraph, BBC text-block), keep ALL of them!
+  for (const sel of specific) {
+    const $matches = $(sel);
+    if (!$matches.length) continue;
+
+    const validEls = [];
+    let totalLen = 0;
+    $matches.each((_, el) => {
+      const $el = $(el);
+      const t = $el.text().replace(/\s+/g, ' ').trim();
+      if (t.length >= 25) {
+        validEls.push($el);
+        totalLen += t.length;
+      }
+    });
+    if (totalLen >= 100 && validEls.length > 0) {
+      return validEls;
+    }
+  }
+
+  // Generic selector search
   let bestEl = null;
   let bestScore = 0;
-
-  for (const sel of candidates) {
+  for (const sel of GENERIC_SELECTORS) {
     $(sel).each((_, el) => {
       const $el = $(el);
-      const $p = $el.find('p');
       let textLen = 0;
-      $p.each((__, p) => {
+      $el.find('p').each((__, p) => {
         const t = $(p).text().replace(/\s+/g, ' ').trim();
-        if (t.length >= 18 && !isBoilerplateParagraph(t)) textLen += t.length;
+        if (t.length >= 5) textLen += t.length;
       });
       if (textLen < 80) {
-        textLen = Math.min($el.text().replace(/\s+/g, ' ').trim().length, 800) * 0.45;
+        textLen = Math.min($el.text().replace(/\s+/g, ' ').trim().length, 1500) * 0.5;
       }
-      const boost = specific.includes(sel) ? 1.45 : 1.0;
-      const score = textLen * boost;
-      if (score > bestScore) {
-        bestScore = score;
+      if (textLen > bestScore) {
+        bestScore = textLen;
         bestEl = $el;
       }
     });
-    if (bestScore >= 240 && specific.includes(sel)) {
-      break;
+  }
+
+  // Smart density fallback for React/Next.js sites with hashed class names (e.g. TwReporter)
+  $('section, div, main, article').each((_, el) => {
+    const $el = $(el);
+    let directLen = 0;
+    $el.children('p').each((__, p) => {
+      const t = $(p).text().replace(/\s+/g, ' ').trim();
+      if (t.length >= 10) directLen += t.length;
+    });
+    if (directLen > bestScore) {
+      bestScore = directLen;
+      bestEl = $el;
     }
-  }
+  });
 
-  // Smart density fallback for modern React/Next.js sites with hashed class names (e.g. TwReporter)
-  if (bestScore < 350) {
-    $('section, div, main, article').each((_, el) => {
-      const $el = $(el);
-      let directLen = 0;
-      $el.children('p').each((__, p) => {
-        const t = $(p).text().replace(/\s+/g, ' ').trim();
-        if (t.length >= 20 && !isBoilerplateParagraph(t)) directLen += t.length;
-      });
-      if (directLen > bestScore) {
-        bestScore = directLen;
-        bestEl = $el;
-      }
-    });
-  }
-
-  return bestEl;
+  return bestEl ? [bestEl] : [];
 }
 
-function splitCleanParagraphs(longText) {
-  const cleaned = cleanText(longText);
-  if (!cleaned) return [];
-  const rawParts = String(longText)
+function splitJsonLdVerbatim(longText) {
+  if (!longText) return [];
+  // Preserve original paragraph breaks verbatim — do NOT drop or shorten lines
+  const lines = String(longText)
     .split(/\r?\n+/)
     .map((s) => cleanText(s))
-    .filter((s) => s.length >= 15 && !isBoilerplateParagraph(s));
-
-  if (rawParts.length >= 2) return rawParts;
-
-  // Split single giant paragraph into comfortable reading chunks (~160-260 chars per paragraph)
-  const sentences = cleaned.split(/(?<=[。！？.!?])\s*/).filter(Boolean);
-  const chunks = [];
-  let buf = '';
-  for (const sent of sentences) {
-    buf += (buf && /[A-Za-z0-9]$/.test(buf) ? ' ' : '') + sent;
-    if (buf.length >= 170) {
-      if (!isBoilerplateParagraph(buf)) chunks.push(buf.trim());
-      buf = '';
-    }
-  }
-  if (buf.trim().length >= 15 && !isBoilerplateParagraph(buf)) {
-    chunks.push(buf.trim());
-  }
-  return chunks;
+    .filter((s) => s.length > 0 && !isStrictNoise(s));
+  return lines;
 }
 
 function extractFromHtml(html, pageUrl, publisherId = '') {
@@ -410,30 +393,30 @@ function extractFromHtml(html, pageUrl, publisherId = '') {
     }
   });
 
-  // Remove unwanted clutter
+  // Remove ONLY strictly non-article chrome (scripts, styles, ads, nav, comments)
   $(REMOVE_SELECTORS.join(',')).remove();
 
-  const $container = findBestContainer($, publisherId);
+  const containers = findBestContainers($, publisherId);
 
   const blocks = [];
   const paragraphs = [];
   const images = [];
   const seenImages = new Set();
-  const seenParagraphs = new Set();
+  const seenExactText = new Set();
 
   function addImage(url, alt = '', caption = '') {
     if (!url || seenImages.has(url)) return false;
     seenImages.add(url);
     images.push({
       url,
-      alt: cleanText(alt).slice(0, 200),
-      caption: cleanText(caption).slice(0, 300),
+      alt: cleanText(alt),
+      caption: cleanText(caption),
     });
     return true;
   }
 
-  if ($container && $container.length) {
-    $container.find('h2, h3, p, blockquote, figure, img').each((_, el) => {
+  for (const $container of containers) {
+    $container.find('h2, h3, h4, p, li, blockquote, table, figure, figcaption, img').each((_, el) => {
       const tag = (el.tagName || '').toLowerCase();
       const $el = $(el);
 
@@ -450,6 +433,48 @@ function extractFromHtml(html, pageUrl, publisherId = '') {
         return;
       }
 
+      if (tag === 'figcaption') {
+        if ($el.closest('figure').length) return;
+        const text = cleanText($el.text());
+        if (text && !isStrictNoise(text) && !seenExactText.has(text)) {
+          seenExactText.add(text);
+          blocks.push({ type: 'caption', text });
+          paragraphs.push(text);
+        }
+        return;
+      }
+
+      if (tag === 'table') {
+        const rows = [];
+        $el.find('tr').each((__, tr) => {
+          const cells = [];
+          $(tr)
+            .find('th, td')
+            .each((___, cell) => {
+              const $c = $(cell).clone();
+              $c.find('br').replaceWith('\n');
+              cells.push({
+                isHeader: (cell.tagName || '').toLowerCase() === 'th',
+                text: cleanText($c.text()),
+              });
+            });
+          if (cells.some((c) => c.text.length > 0)) {
+            rows.push(cells);
+          }
+        });
+        if (rows.length > 0) {
+          blocks.push({ type: 'table', rows });
+          for (const row of rows) {
+            const line = row.map((c) => c.text).filter(Boolean).join(' | ');
+            if (line && !seenExactText.has(line)) {
+              seenExactText.add(line);
+              paragraphs.push(line);
+            }
+          }
+        }
+        return;
+      }
+
       if (tag === 'img') {
         if ($el.closest('figure').length) return;
         const url = extractImageUrlFromEl($el, pageUrl);
@@ -460,47 +485,68 @@ function extractFromHtml(html, pageUrl, publisherId = '') {
         return;
       }
 
-      if (tag === 'p' && ($el.closest('figcaption').length || $el.closest('blockquote').length)) {
+      // Avoid double-reading text inside nested block elements
+      if (
+        tag === 'p' &&
+        ($el.closest('figcaption').length ||
+          $el.closest('blockquote').length ||
+          $el.closest('li').length ||
+          $el.closest('table').length)
+      ) {
+        return;
+      }
+      if (tag === 'li' && ($el.closest('nav').length || $el.closest('table').length)) {
         return;
       }
 
-      const text = cleanText($el.text());
-      if (!text || text.length < 12 || isBoilerplateParagraph(text)) return;
+      // Preserve <br> line breaks inside a paragraph verbatim
+      const $clone = $el.clone();
+      $clone.find('br').replaceWith('\n');
+      const rawText = $clone.text();
+      const lines = rawText
+        .split(/\r?\n+/)
+        .map((line) => cleanText(line))
+        .filter((line) => line.length > 0 && !isStrictNoise(line));
 
-      const dedupKey = text.slice(0, 80);
-      if (seenParagraphs.has(dedupKey)) return;
-      seenParagraphs.add(dedupKey);
+      for (const text of lines) {
+        // Exact-match dedup only (never drop different paragraphs that share a prefix)
+        if (seenExactText.has(text)) continue;
+        seenExactText.add(text);
 
-      if (tag === 'h2' || tag === 'h3') {
-        if (text.length <= 120) {
+        if (tag === 'h2' || tag === 'h3' || tag === 'h4') {
           blocks.push({ type: 'heading', text });
           paragraphs.push(text);
+        } else if (tag === 'blockquote') {
+          blocks.push({ type: 'quote', text });
+          paragraphs.push(text);
+        } else if (tag === 'li') {
+          blocks.push({ type: 'listitem', text });
+          paragraphs.push(`• ${text}`);
+        } else {
+          blocks.push({ type: 'paragraph', text });
+          paragraphs.push(text);
         }
-      } else if (tag === 'blockquote') {
-        blocks.push({ type: 'quote', text });
-        paragraphs.push(text);
-      } else {
-        blocks.push({ type: 'paragraph', text });
-        paragraphs.push(text);
       }
     });
   }
 
   const domTextLen = paragraphs.join('\n').length;
 
-  // Use JSON-LD articleBody if DOM extraction came up short OR JSON-LD is substantially more complete
-  if (jsonLdBody.length >= 180 && (domTextLen < 180 || jsonLdBody.length > domTextLen * 1.75)) {
-    const ldParts = splitCleanParagraphs(jsonLdBody);
+  // Use verbatim JSON-LD articleBody if DOM extraction was shorter or incomplete
+  if (jsonLdBody.length >= 120 && (domTextLen < 120 || jsonLdBody.length > domTextLen * 1.45)) {
+    const ldParts = splitJsonLdVerbatim(jsonLdBody);
     if (ldParts.length > 0) {
-      // Preserve extracted inline images, replace truncated DOM paragraphs with complete JSON-LD paragraphs
       const imageBlocks = blocks.filter((b) => b.type === 'image');
       blocks.length = 0;
       paragraphs.length = 0;
       ldParts.forEach((part, idx) => {
         paragraphs.push(part);
         blocks.push({ type: 'paragraph', text: part });
-        if (idx === 1 && imageBlocks[0]) blocks.push(imageBlocks[0]);
+        if (idx === 0 && imageBlocks[0]) blocks.push(imageBlocks[0]);
       });
+      for (let i = 1; i < imageBlocks.length; i++) {
+        blocks.push(imageBlocks[i]);
+      }
     }
   }
 
@@ -515,6 +561,20 @@ function extractFromHtml(html, pageUrl, publisherId = '') {
       htmlParts.push(`<h3>${escapeHtml(b.text)}</h3>`);
     } else if (b.type === 'quote') {
       htmlParts.push(`<blockquote>${escapeHtml(b.text)}</blockquote>`);
+    } else if (b.type === 'listitem') {
+      htmlParts.push(`<p class="article-li">• ${escapeHtml(b.text)}</p>`);
+    } else if (b.type === 'caption') {
+      htmlParts.push(`<p class="article-note">${escapeHtml(b.text)}</p>`);
+    } else if (b.type === 'table') {
+      const rowsHtml = b.rows
+        .map(
+          (row) =>
+            `<tr>${row
+              .map((c) => (c.isHeader ? `<th>${escapeHtml(c.text)}</th>` : `<td>${escapeHtml(c.text)}</td>`))
+              .join('')}</tr>`
+        )
+        .join('');
+      htmlParts.push(`<div class="article-table-wrap"><table class="article-table">${rowsHtml}</table></div>`);
     } else if (b.type === 'image') {
       const capHtml = b.caption ? `<figcaption>${escapeHtml(b.caption)}</figcaption>` : '';
       htmlParts.push(
@@ -531,24 +591,24 @@ function extractFromHtml(html, pageUrl, publisherId = '') {
   const summary =
     (metaDescription && metaDescription.length > 20
       ? metaDescription
-      : (paragraphs[0] || '').slice(0, 220)) || '';
+      : paragraphs[0] || '') || '';
 
   return {
     contentText,
     contentHtml,
-    images: images.slice(0, 15),
+    images: images.slice(0, 60),
     coverImage,
     summary: cleanText(summary).slice(0, 320),
-    success: contentText.length >= 80,
+    success: contentText.length >= 40,
   };
 }
 
 async function fetchAndExtractArticle(url, publisherId = '') {
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 9000);
+  const timer = setTimeout(() => controller.abort(), 10000);
 
   try {
-    const res = await fetch(url, {
+    let res = await fetch(url, {
       method: 'GET',
       redirect: 'follow',
       signal: controller.signal,
@@ -556,9 +616,19 @@ async function fetchAndExtractArticle(url, publisherId = '') {
         'User-Agent': USER_AGENT,
         Accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
         'Accept-Language': 'zh-TW,zh;q=0.9,ja;q=0.8,en-US;q=0.7,en;q=0.6',
-        'Cache-Control': 'no-cache',
       },
     });
+
+    if (res.status === 403) {
+      res = await fetch(url, {
+        method: 'GET',
+        redirect: 'follow',
+        signal: controller.signal,
+        headers: {
+          'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36',
+        },
+      });
+    }
 
     if (!res.ok) {
       return { success: false, error: `HTTP ${res.status}` };

@@ -77,11 +77,10 @@ async function hydrateFromPreviousStore() {
         scope: r.scope || 'international',
       });
 
-      // Re-queue previously failed/short Taiwan or upgraded-selector articles for clean full scraping
+      // Re-queue articles not yet scraped with verbatim extractor v2
       const needsRescrape =
         Number(r.full_scraped) === 0 ||
-        (r.scope === 'domestic' && cleanedText.length < 180) ||
-        (['thenewslens', 'twreporter', 'nhk'].includes(r.publisher_id) && cleanedText.length < 220);
+        Number(r.extractor_v || 0) < 2;
 
       const info = stmts.insertArticle.run({
         id: r.id,
@@ -220,10 +219,11 @@ async function main() {
       'utf8'
     );
 
-    // Archive store record for rolling 14-day persistence across GitHub Actions runs
+    // Archive store record for rolling persistence across GitHub Actions runs
     storeRows.push({
       ...row,
       content_html: staticHtml,
+      extractor_v: row.full_scraped === 1 ? 2 : 0,
     });
   }
 
