@@ -58,9 +58,12 @@ async function hydrateFromPreviousStore() {
     if (!Array.isArray(rows)) return 0;
 
     const { domCutoff, intlCutoff } = getCutoffPair(DOMESTIC_RETENTION_DAYS);
+    const removedBlockedPubs = new Set(['zeit', 'nyt', 'sky_uk', 'marketwatch', 'lemonde']);
     let restored = 0;
     for (const r of rows) {
       if (!r || !r.id || !r.url || !r.title) continue;
+      if (removedBlockedPubs.has(r.publisher_id)) continue;
+      if (r.publisher_id === 'cbs' && /\/video\//i.test(r.url)) continue;
       const minTs = r.scope === 'domestic' ? domCutoff : intlCutoff;
       if (Number(r.published_at) < minTs) continue;
 
@@ -73,6 +76,11 @@ async function hydrateFromPreviousStore() {
       const cleanedText = isBadText ? '' : rawText;
       const cleanedHtml = isBadText ? '' : r.content_html || '';
 
+      // Drop previously failed articles that have virtually no text at all
+      if (Number(r.full_scraped) === -1 && cleanedText.length < 25 && cleanedSummary.length < 25) {
+        continue;
+      }
+
       // Re-classify so newly added categories (like 氣象) apply immediately to archived articles
       const { category, categoryLabel } = classifyArticle({
         title: cleanedTitle,
@@ -82,15 +90,22 @@ async function hydrateFromPreviousStore() {
         scope: r.scope || 'international',
       });
 
-      // Re-queue articles not yet scraped cleanly with v4 extractor (fixes Yahoo .atoms, RTHK .itemFullText, URL-only rows)
-      const multiPagePubs = new Set(['nippon', 'tbs', 'yahoo_jp', 'yomiuri', 'sankei', 'asahi', 'mainichi', 'spiegel', 'faz', 'thenewslens']);
-      const fixedPubs = new Set(['yahoo_tw', 'yahoo_us', 'rthk']);
+      // Targeted re-queue ONLY for articles that truly need upgrading (never flood queue with already-good rows or failed paywalls!)
+      const ev = Number(r.extractor_v || 0);
+      const isTruncatedTail = /(\.\.\.|…|\[…\])$/.test(cleanedText);
+      const alreadyCompleteYahoo =
+        r.publisher_id === 'yahoo_tw' &&
+        !isBadText &&
+        !isTruncatedTail &&
+        cleanedText.length >= 250 &&
+        cleanedHtml.includes('<p>');
       const needsRescrape =
         isBadText ||
-        Number(r.full_scraped) === 0 ||
-        Number(r.extractor_v || 0) < 2 ||
-        (multiPagePubs.has(r.publisher_id) && Number(r.extractor_v || 0) < 3) ||
-        (fixedPubs.has(r.publisher_id) && (Number(r.extractor_v || 0) < 4 || cleanedText.length < 150));
+        (Number(r.full_scraped) === 0 && !alreadyCompleteYahoo) ||
+        (r.publisher_id === 'kbs' && (ev < 5 || cleanedText.includes('Cookie') || cleanedText.length < 130)) ||
+        (r.publisher_id === 'chosun' && ev < 5 && cleanedText.length < 400) ||
+        (r.publisher_id === 'rthk' && ev < 5) ||
+        (r.publisher_id === 'yahoo_tw' && (cleanedText.length < 180 || isTruncatedTail));
 
       const info = stmts.insertArticle.run({
         id: r.id,
@@ -111,7 +126,7 @@ async function hydrateFromPreviousStore() {
         category_label: categoryLabel,
         published_at: Number(r.published_at) || Date.now(),
         fetched_at: Number(r.fetched_at) || Date.now(),
-        full_scraped: needsRescrape ? 0 : Number(r.full_scraped) || 0,
+        full_scraped: needsRescrape ? 0 : alreadyCompleteYahoo ? 1 : Number(r.full_scraped) || 0,
         trend_score: Number(r.trend_score) || 0,
         keywords_json: typeof r.keywords_json === 'string' ? r.keywords_json : JSON.stringify(r.keywords || []),
       });
@@ -131,8 +146,8 @@ async function main() {
   await hydrateFromPreviousStore();
 
   if (!skipScrape) {
-    const maxFull = Number(process.env.MAX_FULL_SCRAPE || 600);
-    await runScrapeCycle('github-actions', { maxFullScrape: maxFull, concurrency: 32, budgetMs: 120000 });
+    const maxFull = Number(process.env.MAX_FULL_SCRAPE || 900);
+    await runScrapeCycle('github-actions', { maxFullScrape: maxFull, concurrency: 36, budgetMs: 140000 });
   } else {
     pruneExpired();
   }
@@ -180,6 +195,8 @@ async function main() {
 
     const safeSummary = row.summary && !isStrictNoise(row.summary) ? row.summary : '';
     const safeText = row.content_text && !isStrictNoise(row.content_text) ? row.content_text : '';
+    // Skip publishing completely empty 0-char articles that only show an external link
+    if (safeText.length < 25 && safeSummary.length < 25) continue;
     const staticHtml = safeText ? rewriteHtmlForStatic(row.content_html) : '';
 
     // Lightweight index record for instant client-side filtering & search
@@ -237,7 +254,7 @@ async function main() {
       summary: safeSummary,
       content_text: safeText,
       content_html: staticHtml,
-      extractor_v: row.full_scraped === 1 ? 4 : 0,
+      extractor_v: row.full_scraped !== 0 ? 5 : 0,
     });
   }
 

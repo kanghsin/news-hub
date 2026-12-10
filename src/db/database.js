@@ -118,8 +118,15 @@ const stmts = {
     FROM articles
     WHERE full_scraped = 0
       AND ((scope = 'domestic' AND published_at >= ?) OR (scope != 'domestic' AND published_at >= ?))
-    ORDER BY CASE WHEN scope = 'domestic' THEN 0 ELSE 1 END, published_at DESC
+    ORDER BY published_at DESC
     LIMIT ?
+  `),
+  deleteArticleById: db.prepare('DELETE FROM articles WHERE id = ?'),
+  deleteEmptyFailed: db.prepare(`
+    DELETE FROM articles
+    WHERE full_scraped = -1
+      AND length(trim(coalesce(content_text, ''))) < 25
+      AND length(trim(coalesce(summary, ''))) < 25
   `),
   countAllActive: db.prepare(`
     SELECT COUNT(*) as total FROM articles

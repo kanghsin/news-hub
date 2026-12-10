@@ -53,8 +53,14 @@ const PUBLISHER_SELECTORS = {
   dw: ['.rich-text', 'article', 'main'],
   france24: ['.t-content__body', 'article'],
   yonhap: ['.story-news', '.article-txt', 'article'],
+  kbs: ['.body_txt', '.fr-view'],
   cna_sg: ['.text-long', '.content-wrapper', 'article'],
   rthk: ['.itemFullText', '.itemIntroText'],
+  tagesschau: ['article', '.article-body'],
+  jiji: ['.ArticleText', 'article'],
+  rfi: ['.t-content__body', 'article'],
+  rfi_en: ['.t-content__body', 'article'],
+  rfi_fr: ['.t-content__body', 'article'],
   abc_au: ['[data-component="ArticleBody"]', 'article'],
 };
 
@@ -89,12 +95,18 @@ const JUNK_IMAGE_PATTERNS = [
   /\.svg(\?|$)/i, /^data:/i,
 ];
 
-// Strictly skip ONLY raw JS/CSS code noise, bare URLs, placeholder literals, or pure standalone ad-prompt strings (never real news sentences!)
+// Strictly skip ONLY raw JS/CSS code noise, bare URLs, placeholder literals, cookie banners, or pure standalone ad-prompt strings (never real news sentences!)
 const STRICT_NON_ARTICLE_NOISE = [
   /^https?:\/\/\S+$/i,
   /^(none|null|undefined)$/i,
   /(function\s*\(|window\.__|document\.getElementById|@media\s*\()/,
   /^(不用抽|不用搶|點我下載APP|請繼續往下閱讀\.\.\.?|免費訂閱|立即訂閱)$/,
+  /^(加入為\s*Google\s*偏好來源|將\s*Yahoo\s*設為首選來源)/,
+  /^(【更多內容 請見影片】|訂閱【自由追新聞】|全新的視界！新聞話題不漏接)/,
+  /KBS WORLD Radio网页正在应用Cookie/i,
+  /^详细内容\s*>$/,
+  /^Watch CBS News$/i,
+  /^CBS News [A-Za-z ]+ (This Morning|at \d)/i,
   /^(Copyright NHK|番組や記事を見るには「ご利用にあたって」)/i,
   /^日経の記事利用サービスについて$/,
   /^企業での記事共有や会議資料への転載/,
@@ -332,6 +344,115 @@ function splitJsonLdVerbatim(longText) {
   return lines;
 }
 
+/**
+ * Extract verbatim article blocks & images from Arc XP / Fusion.globalContent
+ * embedded in public HTML (used by Chosun Ilbo, Sankei Shimbun, etc.).
+ */
+function extractArcFusionContent(html, pageUrl) {
+  const marker = 'Fusion.globalContent=';
+  let pos = html.indexOf(marker);
+  let offset = marker.length;
+  if (pos === -1) {
+    const m = html.match(/Fusion\.globalContent\s*=\s*/);
+    if (!m) return null;
+    pos = m.index;
+    offset = m[0].length;
+  }
+  const start = html.indexOf('{', pos + offset - 1);
+  if (start === -1) return null;
+
+  // Balanced-brace scan honoring JSON strings & escapes
+  let depth = 0;
+  let inStr = false;
+  let esc = false;
+  let end = -1;
+  const maxScan = Math.min(html.length, start + 600000);
+  for (let i = start; i < maxScan; i++) {
+    const ch = html[i];
+    if (inStr) {
+      if (esc) esc = false;
+      else if (ch === '\\') esc = true;
+      else if (ch === '"') inStr = false;
+    } else {
+      if (ch === '"') inStr = true;
+      else if (ch === '{') depth++;
+      else if (ch === '}') {
+        depth--;
+        if (depth === 0) {
+          end = i + 1;
+          break;
+        }
+      }
+    }
+  }
+  if (end === -1) return null;
+
+  let data;
+  try {
+    data = JSON.parse(html.slice(start, end));
+  } catch {
+    return null;
+  }
+
+  const elements = Array.isArray(data?.content_elements) ? data.content_elements : [];
+  if (!elements.length) return null;
+
+  const blocks = [];
+  const paragraphs = [];
+  const images = [];
+  const seenImg = new Set();
+  const seenTxt = new Set();
+
+  const stripHtmlInline = (raw) => {
+    if (!raw) return '';
+    try {
+      const $f = cheerio.load(`<div>${raw}</div>`);
+      $f('br').replaceWith('\n');
+      return $f('div').text();
+    } catch {
+      return String(raw).replace(/<[^>]+>/g, ' ');
+    }
+  };
+
+  for (const el of elements) {
+    if (!el || typeof el !== 'object') continue;
+    if (el.type === 'text' || el.type === 'header' || el.type === 'quote') {
+      const raw = el.content || (Array.isArray(el.content_elements) ? el.content_elements.map((c) => c.content || '').join('\n') : '');
+      const lines = stripHtmlInline(raw)
+        .split(/\r?\n+/)
+        .map((s) => cleanText(s))
+        .filter((s) => s.length > 0 && !isStrictNoise(s));
+      for (const line of lines) {
+        if (seenTxt.has(line)) continue;
+        seenTxt.add(line);
+        const type = el.type === 'header' ? 'heading' : el.type === 'quote' ? 'quote' : 'paragraph';
+        blocks.push({ type, text: line });
+        paragraphs.push(line);
+      }
+    } else if (el.type === 'list' && Array.isArray(el.items)) {
+      for (const item of el.items) {
+        const line = cleanText(stripHtmlInline(item?.content || ''));
+        if (line && !isStrictNoise(line) && !seenTxt.has(line)) {
+          seenTxt.add(line);
+          blocks.push({ type: 'listitem', text: line });
+          paragraphs.push(`• ${line}`);
+        }
+      }
+    } else if (el.type === 'image' && el.url) {
+      const u = resolveUrl(el.url, pageUrl);
+      if (u && isLikelyContentImage(u, null) && !seenImg.has(u)) {
+        seenImg.add(u);
+        const caption = cleanText(el.caption || '');
+        const alt = cleanText(el.alt_text || caption || '');
+        images.push({ url: u, alt, caption });
+        blocks.push({ type: 'image', url: u, alt, caption });
+      }
+    }
+  }
+
+  return paragraphs.length > 0 ? { blocks, paragraphs, images } : null;
+}
+
 function extractFromHtml(html, pageUrl, publisherId = '') {
   const $ = cheerio.load(html);
 
@@ -534,8 +655,9 @@ function extractFromHtml(html, pageUrl, publisherId = '') {
       }
     });
 
-    // Fallback for containers that place direct text + <br> without wrapping <p> tags (e.g., RTHK .itemFullText)
-    if (paragraphs.length === startParagraphCount) {
+    // Fallback for containers that place direct text + <br> without wrapping <p> tags (e.g., RTHK .itemFullText, KBS .body_txt)
+    const addedLen = paragraphs.slice(startParagraphCount).join('').length;
+    if (addedLen < 80) {
       const $clone = $container.clone();
       $clone.find('script, style, figure, figcaption, table, nav, aside').remove();
       $clone.find('br').replaceWith('\n');
@@ -555,8 +677,23 @@ function extractFromHtml(html, pageUrl, publisherId = '') {
 
   const domTextLen = paragraphs.join('\n').length;
 
-  // Use verbatim JSON-LD articleBody if DOM extraction was shorter or incomplete
-  if (jsonLdBody.length >= 120 && (domTextLen < 120 || jsonLdBody.length > domTextLen * 1.45)) {
+  // Use verbatim Arc XP / Fusion.globalContent if present and richer than DOM (e.g. Chosun Ilbo, Sankei)
+  if (html.includes('Fusion.globalContent')) {
+    const fusion = extractArcFusionContent(html, pageUrl);
+    const fusionLen = fusion ? fusion.paragraphs.join('\n').length : 0;
+    if (fusion && fusionLen >= 80 && (domTextLen < 120 || fusionLen > domTextLen * 1.25)) {
+      blocks.length = 0;
+      paragraphs.length = 0;
+      for (const b of fusion.blocks) blocks.push(b);
+      for (const p of fusion.paragraphs) paragraphs.push(p);
+      for (const img of fusion.images) addImage(img.url, img.alt, img.caption);
+    }
+  }
+
+  const activeTextLen = paragraphs.join('\n').length;
+
+  // Use verbatim JSON-LD articleBody if DOM & Fusion extraction was shorter or incomplete
+  if (jsonLdBody.length >= 120 && (activeTextLen < 120 || jsonLdBody.length > activeTextLen * 1.45)) {
     const ldParts = splitJsonLdVerbatim(jsonLdBody);
     if (ldParts.length > 0) {
       const imageBlocks = blocks.filter((b) => b.type === 'image');

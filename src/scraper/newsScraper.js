@@ -181,6 +181,8 @@ async function ingestFeed(feedConfig) {
       const url = cleanUrl(item.link || item.guid);
       const title = cleanText(item.title || '');
       if (!url || !title || !url.startsWith('http')) continue;
+      // Skip video-only stub pages (e.g. CBS News /video/) that carry no written article text
+      if (/\/video\//i.test(url) && feedConfig.publisherId === 'cbs') continue;
 
       const publishedAt = parsePublishedMs(item);
       if (publishedAt < cutoff) continue;
@@ -333,6 +335,14 @@ async function scrapeFullArticleRecord(record) {
   const safeExistingSum = existingRow.summary && !isStrictNoise(existingRow.summary) ? existingRow.summary : '';
   const finalSummary = safeExtractedSum || safeExistingSum || '';
 
+  const finalFullScraped = safeExtractedText.length > 40 ? 1 : -1;
+
+  // Never keep completely blank articles that failed full-text scraping AND have no summary text
+  if (finalFullScraped === -1 && finalText.length < 25 && finalSummary.length < 25) {
+    stmts.deleteArticleById.run(record.id);
+    return false;
+  }
+
   stmts.updateFullContent.run({
     id: record.id,
     content_html: finalHtml,
@@ -340,7 +350,7 @@ async function scrapeFullArticleRecord(record) {
     summary: finalSummary,
     images_json: JSON.stringify(dedup.slice(0, 10)),
     cover_image: bestCover,
-    full_scraped: safeExtractedText.length > 40 ? 1 : -1,
+    full_scraped: finalFullScraped,
     category: existingRow.category,
     category_label: existingRow.category_label,
     keywords_json: existingRow.keywords_json,
@@ -353,8 +363,8 @@ async function runScrapeCycle(reason = 'scheduled', options = {}) {
     return { skipped: true, message: 'Scrape already in progress' };
   }
 
-  const maxFullScrape = Number(options.maxFullScrape) || 90;
-  const concurrency = Number(options.concurrency) || 10;
+  const maxFullScrape = Number(options.maxFullScrape) || 240;
+  const concurrency = Number(options.concurrency) || 16;
 
   schedulerState.isRunning = true;
   schedulerState.lastRunStartedAt = Date.now();
@@ -394,7 +404,7 @@ async function runScrapeCycle(reason = 'scheduled', options = {}) {
       if (scrapeTargetsMap.size >= maxFullScrape) break;
     }
     const scrapeTargets = [...scrapeTargetsMap.values()];
-    const budgetMs = Number(options.budgetMs) || 75000;
+    const budgetMs = Number(options.budgetMs) || 90000;
     const scrapeDeadline = Date.now() + budgetMs;
 
     let fullUpdated = 0;
@@ -411,7 +421,8 @@ async function runScrapeCycle(reason = 'scheduled', options = {}) {
     });
     fullUpdated = scrapeResults.filter(Boolean).length;
 
-    // 5. Recompute trending scores with enriched full text, categories & cover images
+    // 5. Clean up any remaining blank failed stubs & recompute trending scores
+    stmts.deleteEmptyFailed.run();
     refreshAllTrendScores();
 
     schedulerState.lastRunFinishedAt = Date.now();
