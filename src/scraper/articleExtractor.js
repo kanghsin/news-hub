@@ -201,6 +201,34 @@ function isStrictNoise(text) {
   return false;
 }
 
+/**
+ * Checks whether an ENTIRE article body / summary string is invalid garbage
+ * (bare URL, literal "None"/"null", or short cookie consent notice).
+ * Safe to call on multi-paragraph text without false positives on line-1 promo banners.
+ */
+function isEntireTextInvalid(text) {
+  const s = cleanText(text || '');
+  if (!s) return true;
+  if (/^https?:\/\/\S+$/i.test(s)) return true;
+  if (/^(none|null|undefined)$/i.test(s)) return true;
+  if (s.length < 180 && /KBS WORLD Radio网页正在应用Cookie/i.test(s)) return true;
+  return false;
+}
+
+/**
+ * Strips individual strict-noise lines (e.g. Yahoo "加入為 Google 偏好來源" line 1)
+ * while preserving 100% of real article paragraphs verbatim.
+ */
+function stripNoiseLines(text) {
+  if (!text) return '';
+  return String(text)
+    .split(/\r?\n+/)
+    .map((line) => cleanText(line))
+    .filter((line) => line.length > 0 && !isStrictNoise(line))
+    .join('\n\n')
+    .trim();
+}
+
 function resolveUrl(rawUrl, baseUrl) {
   if (!rawUrl || typeof rawUrl !== 'string') return '';
   const trimmed = rawUrl.trim();
@@ -1084,6 +1112,8 @@ module.exports = {
   decodeHtmlBuffer,
   cleanText,
   isStrictNoise,
+  isEntireTextInvalid,
+  stripNoiseLines,
   escapeHtml,
   resolveUrl,
   USER_AGENT,

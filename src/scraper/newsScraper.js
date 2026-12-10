@@ -16,7 +16,8 @@ const {
   fetchAndExtractArticle,
   decodeHtmlBuffer,
   cleanText,
-  isStrictNoise,
+  isEntireTextInvalid,
+  stripNoiseLines,
   escapeHtml,
   resolveUrl,
   USER_AGENT,
@@ -191,9 +192,9 @@ async function ingestFeed(feedConfig) {
       if (existing) continue;
 
       const rawRssFull = stripHtmlText(item.contentEncoded || item.content || '');
-      const rssFullText = isStrictNoise(rawRssFull) ? '' : rawRssFull;
+      const rssFullText = isEntireTextInvalid(rawRssFull) ? '' : stripNoiseLines(rawRssFull);
       const rawRssSum = stripHtmlText(item.contentSnippet || item.summary || rssFullText).slice(0, 320);
-      const rssSummary = isStrictNoise(rawRssSum) ? '' : rawRssSum;
+      const rssSummary = isEntireTextInvalid(rawRssSum) ? '' : stripNoiseLines(rawRssSum).slice(0, 320);
       const initialBody = rssFullText.length > rssSummary.length ? rssFullText : rssSummary;
       const rssImages = extractRssImages(item, url);
       const coverImage = rssImages[0] ? rssImages[0].url : '';
@@ -243,6 +244,7 @@ async function ingestFeed(feedConfig) {
           publisher_id: feedConfig.publisherId,
           category,
           scope: feedConfig.scope,
+          published_at: publishedAt,
         });
       }
     }
@@ -322,8 +324,8 @@ async function scrapeFullArticleRecord(record) {
     }
   }
   const bestCover = extracted?.coverImage || existingRow.cover_image || (dedup[0]?.url || '');
-  const safeExtractedText = extracted?.contentText && !isStrictNoise(extracted.contentText) ? extracted.contentText : '';
-  const safeExistingText = existingRow.content_text && !isStrictNoise(existingRow.content_text) ? existingRow.content_text : '';
+  const safeExtractedText = extracted?.contentText && !isEntireTextInvalid(extracted.contentText) ? extracted.contentText : '';
+  const safeExistingText = existingRow.content_text && !isEntireTextInvalid(existingRow.content_text) ? existingRow.content_text : '';
   const finalText = safeExtractedText.length >= safeExistingText.length ? safeExtractedText : safeExistingText;
   const finalHtml =
     safeExtractedText.length >= safeExistingText.length && safeExtractedText
@@ -331,8 +333,8 @@ async function scrapeFullArticleRecord(record) {
       : safeExistingText
         ? existingRow.content_html
         : '';
-  const safeExtractedSum = extracted?.summary && !isStrictNoise(extracted.summary) ? extracted.summary : '';
-  const safeExistingSum = existingRow.summary && !isStrictNoise(existingRow.summary) ? existingRow.summary : '';
+  const safeExtractedSum = extracted?.summary && !isEntireTextInvalid(extracted.summary) ? extracted.summary : '';
+  const safeExistingSum = existingRow.summary && !isEntireTextInvalid(existingRow.summary) ? existingRow.summary : '';
   const finalSummary = safeExtractedSum || safeExistingSum || '';
 
   const finalFullScraped = safeExtractedText.length > 40 ? 1 : -1;
@@ -395,15 +397,16 @@ async function runScrapeCycle(reason = 'scheduled', options = {}) {
     // 3. Refresh trending scores immediately after RSS ingestion so UI updates quickly
     refreshAllTrendScores();
 
-    // 4. Scrape full article text & images for newly added + pending articles (with hard time budget)
+    // 4. Scrape full article text & images for newly added + pending articles, strictly NEWEST FIRST across all countries
     const { domCutoff, intlCutoff } = getCutoffPair(DOMESTIC_RETENTION_DAYS);
     const pending = stmts.getPendingScrape.all(domCutoff, intlCutoff, maxFullScrape);
     const scrapeTargetsMap = new Map();
-    for (const a of [...newlyInserted, ...pending]) {
+    for (const a of [...pending, ...newlyInserted]) {
       if (!scrapeTargetsMap.has(a.id)) scrapeTargetsMap.set(a.id, a);
-      if (scrapeTargetsMap.size >= maxFullScrape) break;
     }
-    const scrapeTargets = [...scrapeTargetsMap.values()];
+    const scrapeTargets = [...scrapeTargetsMap.values()]
+      .sort((a, b) => Number(b.published_at || 0) - Number(a.published_at || 0))
+      .slice(0, maxFullScrape);
     const budgetMs = Number(options.budgetMs) || 90000;
     const scrapeDeadline = Date.now() + budgetMs;
 

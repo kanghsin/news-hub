@@ -39,7 +39,7 @@ jobs:
 
       - name: Scrape domestic (21d) & international (14d) news with full text and build static site
         env:
-          MAX_FULL_SCRAPE: '600'
+          MAX_FULL_SCRAPE: '2000'
         run: |
           REPO_NAME="${GITHUB_REPOSITORY#*/}"
           export PREV_STORE_URL="https://${GITHUB_REPOSITORY_OWNER}.github.io/${REPO_NAME}/data/articles-store.json"

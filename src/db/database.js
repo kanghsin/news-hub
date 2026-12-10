@@ -114,7 +114,7 @@ const stmts = {
   `),
   getLastRuns: db.prepare('SELECT * FROM scrape_runs ORDER BY id DESC LIMIT 10'),
   getPendingScrape: db.prepare(`
-    SELECT id, url, title, summary, publisher_id, category, scope
+    SELECT id, url, title, summary, publisher_id, category, scope, published_at
     FROM articles
     WHERE full_scraped = 0
       AND ((scope = 'domestic' AND published_at >= ?) OR (scope != 'domestic' AND published_at >= ?))

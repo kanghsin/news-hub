@@ -12,7 +12,7 @@ const {
 const { runScrapeCycle, getSchedulerStatus } = require('../src/scraper/newsScraper');
 const { getTodayTrending } = require('../src/scraper/trending');
 const { classifyArticle } = require('../src/scraper/classifier');
-const { cleanText, isStrictNoise } = require('../src/scraper/articleExtractor');
+const { cleanText, isEntireTextInvalid, stripNoiseLines } = require('../src/scraper/articleExtractor');
 
 const ROOT_DIR = path.join(__dirname, '..');
 const PUBLIC_DIR = path.join(ROOT_DIR, 'public');
@@ -69,11 +69,11 @@ async function hydrateFromPreviousStore() {
 
       const cleanedTitle = cleanText(r.title);
       const rawSummary = cleanText(r.summary || '');
-      const rawText = cleanText(r.content_text || '');
-      const isBadSummary = rawSummary.length > 0 && isStrictNoise(rawSummary);
-      const isBadText = rawText.length > 0 && isStrictNoise(rawText);
-      const cleanedSummary = isBadSummary ? '' : rawSummary;
-      const cleanedText = isBadText ? '' : rawText;
+      const rawText = String(r.content_text || '').trim();
+      const isBadSummary = rawSummary.length > 0 && isEntireTextInvalid(rawSummary);
+      const isBadText = rawText.length > 0 && isEntireTextInvalid(rawText);
+      const cleanedSummary = isBadSummary ? '' : stripNoiseLines(rawSummary).slice(0, 320);
+      const cleanedText = isBadText ? '' : stripNoiseLines(rawText);
       const cleanedHtml = isBadText ? '' : r.content_html || '';
 
       // Drop previously failed articles that have virtually no text at all
@@ -146,8 +146,8 @@ async function main() {
   await hydrateFromPreviousStore();
 
   if (!skipScrape) {
-    const maxFull = Number(process.env.MAX_FULL_SCRAPE || 900);
-    await runScrapeCycle('github-actions', { maxFullScrape: maxFull, concurrency: 36, budgetMs: 140000 });
+    const maxFull = Number(process.env.MAX_FULL_SCRAPE || 2000);
+    await runScrapeCycle('github-actions', { maxFullScrape: maxFull, concurrency: 40, budgetMs: 180000 });
   } else {
     pruneExpired();
   }
@@ -193,8 +193,8 @@ async function main() {
       images = [];
     }
 
-    const safeSummary = row.summary && !isStrictNoise(row.summary) ? row.summary : '';
-    const safeText = row.content_text && !isStrictNoise(row.content_text) ? row.content_text : '';
+    const safeSummary = row.summary && !isEntireTextInvalid(row.summary) ? stripNoiseLines(row.summary).slice(0, 320) : '';
+    const safeText = row.content_text && !isEntireTextInvalid(row.content_text) ? stripNoiseLines(row.content_text) : '';
     // Skip publishing completely empty 0-char articles that only show an external link
     if (safeText.length < 25 && safeSummary.length < 25) continue;
     const staticHtml = safeText ? rewriteHtmlForStatic(row.content_html) : '';
