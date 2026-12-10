@@ -156,14 +156,28 @@ function computeTrendingFromRows(rows, persist = false) {
   };
 }
 
-function computeTrendingForScope(scope, persist = false) {
-  const rows = getRecentForTrending(scope, 48);
-  return computeTrendingFromRows(rows, persist);
+function isChineseNewsTitle(title = '') {
+  // Has at least 4 CJK ideographs and does NOT contain Japanese kana (Hiragana/Katakana)
+  const cjk = (title.match(/[\u4e00-\u9fff]/g) || []).length;
+  const hasKana = /[\u3040-\u30ff]/.test(title);
+  return cjk >= 4 && !hasKana;
 }
 
-function computeLifestyleTrending() {
-  const rows = getRecentForCategoryTrending('life', 48);
-  return computeTrendingFromRows(rows, false);
+function computeTrendingForScope(scope, persist = false) {
+  const rows = getRecentForTrending(scope, 48);
+  if (scope === 'international') {
+    const zhRows = rows.filter((r) => isChineseNewsTitle(r.title));
+    // Prioritize Chinese-language international news for 國外趨勢新聞 so topics & headlines are easy to read in Chinese
+    if (zhRows.length >= 8) {
+      const zhResult = computeTrendingFromRows(zhRows, persist);
+      if (persist) {
+        // Also score remaining non-Chinese international articles for general sorting
+        computeTrendingFromRows(rows.filter((r) => !isChineseNewsTitle(r.title)), true);
+      }
+      return zhResult;
+    }
+  }
+  return computeTrendingFromRows(rows, persist);
 }
 
 function refreshAllTrendScores() {
@@ -176,7 +190,6 @@ function getTodayTrending() {
   return {
     domestic: computeTrendingForScope('domestic', false),
     international: computeTrendingForScope('international', false),
-    lifestyle: computeLifestyleTrending(),
     updatedAt: Date.now(),
   };
 }

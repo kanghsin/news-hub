@@ -19,7 +19,7 @@ concurrency:
 
 jobs:
   build-and-deploy:
-    timeout-minutes: 5
+    timeout-minutes: 6
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
@@ -37,10 +37,10 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
-      - name: Scrape 14-day domestic & international news and build static site
+      - name: Scrape domestic (21d) & international (14d) news with full text and build static site
         env:
           PREV_STORE_URL: https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}/data/articles-store.json
-          MAX_FULL_SCRAPE: '160'
+          MAX_FULL_SCRAPE: '700'
         run: npm run build:static
 
       - name: Setup GitHub Pages

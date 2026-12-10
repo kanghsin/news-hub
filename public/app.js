@@ -327,7 +327,6 @@
     const data = await res.json();
     renderTrendingPanel('domestic', data.domestic, els.domesticHotTopics, els.domesticTrendingList);
     renderTrendingPanel('international', data.international, els.intlHotTopics, els.intlTrendingList);
-    renderLifeTrendingPanel(data.lifestyle);
     if (data.updatedAt) {
       els.trendingUpdatedText.textContent = `跨媒體重要話題分析 · 更新於 ${new Date(data.updatedAt).toLocaleTimeString('zh-TW', { hour: '2-digit', minute: '2-digit' })}`;
     }

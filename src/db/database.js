@@ -118,7 +118,7 @@ const stmts = {
     FROM articles
     WHERE full_scraped = 0
       AND ((scope = 'domestic' AND published_at >= ?) OR (scope != 'domestic' AND published_at >= ?))
-    ORDER BY published_at DESC
+    ORDER BY CASE WHEN scope = 'domestic' THEN 0 ELSE 1 END, published_at DESC
     LIMIT ?
   `),
   countAllActive: db.prepare(`

@@ -11,6 +11,8 @@ const {
 } = require('../src/db/database');
 const { runScrapeCycle, getSchedulerStatus } = require('../src/scraper/newsScraper');
 const { getTodayTrending } = require('../src/scraper/trending');
+const { classifyArticle } = require('../src/scraper/classifier');
+const { cleanText } = require('../src/scraper/articleExtractor');
 
 const ROOT_DIR = path.join(__dirname, '..');
 const PUBLIC_DIR = path.join(ROOT_DIR, 'public');
@@ -61,13 +63,33 @@ async function hydrateFromPreviousStore() {
       if (!r || !r.id || !r.url || !r.title) continue;
       const minTs = r.scope === 'domestic' ? domCutoff : intlCutoff;
       if (Number(r.published_at) < minTs) continue;
+
+      const cleanedTitle = cleanText(r.title);
+      const cleanedSummary = cleanText(r.summary || '');
+      const cleanedText = cleanText(r.content_text || '');
+
+      // Re-classify so newly added categories (like 氣象) apply immediately to archived articles
+      const { category, categoryLabel } = classifyArticle({
+        title: cleanedTitle,
+        summary: cleanedSummary,
+        contentText: cleanedText,
+        defaultCategory: r.category || 'world',
+        scope: r.scope || 'international',
+      });
+
+      // Re-queue previously failed/short Taiwan or upgraded-selector articles for clean full scraping
+      const needsRescrape =
+        Number(r.full_scraped) === 0 ||
+        (r.scope === 'domestic' && cleanedText.length < 180) ||
+        (['thenewslens', 'twreporter', 'nhk'].includes(r.publisher_id) && cleanedText.length < 220);
+
       const info = stmts.insertArticle.run({
         id: r.id,
         url: r.url,
-        title: r.title,
-        summary: r.summary || '',
+        title: cleanedTitle,
+        summary: cleanedSummary,
         content_html: r.content_html || '',
-        content_text: r.content_text || '',
+        content_text: cleanedText,
         images_json: typeof r.images_json === 'string' ? r.images_json : JSON.stringify(r.images || []),
         cover_image: r.cover_image || '',
         scope: r.scope || 'international',
@@ -76,11 +98,11 @@ async function hydrateFromPreviousStore() {
         region: r.region || '全球',
         publisher_id: r.publisher_id || 'unknown',
         publisher_name: r.publisher_name || 'Unknown',
-        category: r.category || 'world',
-        category_label: r.category_label || '國際',
+        category,
+        category_label: categoryLabel,
         published_at: Number(r.published_at) || Date.now(),
         fetched_at: Number(r.fetched_at) || Date.now(),
-        full_scraped: Number(r.full_scraped) || 0,
+        full_scraped: needsRescrape ? 0 : Number(r.full_scraped) || 0,
         trend_score: Number(r.trend_score) || 0,
         keywords_json: typeof r.keywords_json === 'string' ? r.keywords_json : JSON.stringify(r.keywords || []),
       });
@@ -100,8 +122,8 @@ async function main() {
   await hydrateFromPreviousStore();
 
   if (!skipScrape) {
-    const maxFull = Number(process.env.MAX_FULL_SCRAPE || 180);
-    await runScrapeCycle('github-actions', { maxFullScrape: maxFull, concurrency: 18, budgetMs: 65000 });
+    const maxFull = Number(process.env.MAX_FULL_SCRAPE || 700);
+    await runScrapeCycle('github-actions', { maxFullScrape: maxFull, concurrency: 28, budgetMs: 165000 });
   } else {
     pruneExpired();
   }
@@ -124,7 +146,7 @@ async function main() {
   fs.copyFileSync(path.join(PUBLIC_DIR, 'app.js'), path.join(DIST_DIR, 'app.js'));
   fs.writeFileSync(path.join(DIST_DIR, '.nojekyll'), '', 'utf8');
 
-  // Query all active articles (Taiwan 21 days, International 14 days)
+  // Query all active articles (Taiwan 21 days, International 14 days — prioritize Taiwan so it's never truncated)
   const { domCutoff, intlCutoff } = getCutoffPair(DOMESTIC_RETENTION_DAYS);
   const allRows = db
     .prepare(
@@ -132,7 +154,7 @@ async function main() {
        WHERE (scope = 'domestic' AND published_at >= ?)
           OR (scope != 'domestic' AND published_at >= ?)
        ORDER BY published_at DESC
-       LIMIT 3500`
+       LIMIT 5000`
     )
     .all(domCutoff, intlCutoff);
 

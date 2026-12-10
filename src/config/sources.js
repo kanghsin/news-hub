@@ -8,6 +8,7 @@ const CATEGORIES = [
   { id: 'stock', label: '股市', icon: '📈' },
   { id: 'law', label: '法條', icon: '⚖️' },
   { id: 'life', label: '生活', icon: '🌿' },
+  { id: 'weather', label: '氣象', icon: '🌦️' },
   { id: 'tech', label: '科技', icon: '💻' },
   { id: 'society', label: '社會', icon: '🚨' },
   { id: 'world', label: '國際', icon: '🌐' },
@@ -84,7 +85,7 @@ const DOMESTIC_PUBLISHERS = [
 ];
 
 const FEEDS = [
-  // ======================== 國內新聞 (台灣) ========================
+  // ======================== 國內新聞 (台灣 — 最大化收錄) ========================
   // 中央社 CNA
   {
     id: 'cna-politics',
@@ -94,7 +95,7 @@ const FEEDS = [
     publisherId: 'cna',
     publisherName: '中央社 CNA',
     defaultCategory: 'politics',
-    limit: 18,
+    limit: 60,
   },
   {
     id: 'cna-finance',
@@ -104,7 +105,7 @@ const FEEDS = [
     publisherId: 'cna',
     publisherName: '中央社 CNA',
     defaultCategory: 'stock',
-    limit: 18,
+    limit: 60,
   },
   {
     id: 'cna-life',
@@ -114,7 +115,7 @@ const FEEDS = [
     publisherId: 'cna',
     publisherName: '中央社 CNA',
     defaultCategory: 'life',
-    limit: 18,
+    limit: 60,
   },
   {
     id: 'cna-social',
@@ -124,7 +125,7 @@ const FEEDS = [
     publisherId: 'cna',
     publisherName: '中央社 CNA',
     defaultCategory: 'society',
-    limit: 18,
+    limit: 60,
   },
   {
     id: 'cna-tech',
@@ -134,7 +135,7 @@ const FEEDS = [
     publisherId: 'cna',
     publisherName: '中央社 CNA',
     defaultCategory: 'tech',
-    limit: 15,
+    limit: 60,
   },
   {
     id: 'cna-culture',
@@ -144,7 +145,7 @@ const FEEDS = [
     publisherId: 'cna',
     publisherName: '中央社 CNA',
     defaultCategory: 'life',
-    limit: 15,
+    limit: 60,
   },
   {
     id: 'cna-sport',
@@ -154,7 +155,7 @@ const FEEDS = [
     publisherId: 'cna',
     publisherName: '中央社 CNA',
     defaultCategory: 'life',
-    limit: 15,
+    limit: 60,
   },
   {
     id: 'cna-stars',
@@ -164,7 +165,7 @@ const FEEDS = [
     publisherId: 'cna',
     publisherName: '中央社 CNA',
     defaultCategory: 'life',
-    limit: 15,
+    limit: 60,
   },
   {
     id: 'cna-local',
@@ -174,7 +175,7 @@ const FEEDS = [
     publisherId: 'cna',
     publisherName: '中央社 CNA',
     defaultCategory: 'life',
-    limit: 18,
+    limit: 60,
   },
   {
     id: 'cna-mainland',
@@ -184,7 +185,7 @@ const FEEDS = [
     publisherId: 'cna',
     publisherName: '中央社 CNA',
     defaultCategory: 'politics',
-    limit: 15,
+    limit: 60,
   },
 
   // 自由時報 LTN
@@ -196,7 +197,7 @@ const FEEDS = [
     publisherId: 'ltn',
     publisherName: '自由時報 LTN',
     defaultCategory: 'politics',
-    limit: 18,
+    limit: 60,
   },
   {
     id: 'ltn-life',
@@ -206,7 +207,7 @@ const FEEDS = [
     publisherId: 'ltn',
     publisherName: '自由時報 LTN',
     defaultCategory: 'life',
-    limit: 18,
+    limit: 60,
   },
   {
     id: 'ltn-business',
@@ -216,7 +217,7 @@ const FEEDS = [
     publisherId: 'ltn',
     publisherName: '自由時報 LTN',
     defaultCategory: 'stock',
-    limit: 18,
+    limit: 60,
   },
   {
     id: 'ltn-society',
@@ -226,7 +227,7 @@ const FEEDS = [
     publisherId: 'ltn',
     publisherName: '自由時報 LTN',
     defaultCategory: 'society',
-    limit: 18,
+    limit: 60,
   },
   {
     id: 'ltn-sports',
@@ -236,7 +237,7 @@ const FEEDS = [
     publisherId: 'ltn',
     publisherName: '自由時報 LTN',
     defaultCategory: 'life',
-    limit: 16,
+    limit: 60,
   },
   {
     id: 'ltn-ent',
@@ -246,7 +247,7 @@ const FEEDS = [
     publisherId: 'ltn',
     publisherName: '自由時報 LTN',
     defaultCategory: 'life',
-    limit: 16,
+    limit: 60,
   },
   {
     id: 'ltn-all',
@@ -256,10 +257,20 @@ const FEEDS = [
     publisherId: 'ltn',
     publisherName: '自由時報 LTN',
     defaultCategory: 'life',
-    limit: 25,
+    limit: 80,
   },
 
   // Yahoo 奇摩新聞（匯聚全台各大媒體：TVBS、三立、中時、民視、風傳媒、鏡週刊等）
+  {
+    id: 'yahoo-tw-all',
+    url: 'https://tw.news.yahoo.com/rss',
+    scope: 'domestic',
+    countryCode: 'TW',
+    publisherId: 'yahoo_tw',
+    publisherName: 'Yahoo 奇摩新聞',
+    defaultCategory: 'life',
+    limit: 120,
+  },
   {
     id: 'yahoo-tw-politics',
     url: 'https://tw.news.yahoo.com/rss/politics',
@@ -268,7 +279,7 @@ const FEEDS = [
     publisherId: 'yahoo_tw',
     publisherName: 'Yahoo 奇摩新聞',
     defaultCategory: 'politics',
-    limit: 20,
+    limit: 60,
   },
   {
     id: 'yahoo-tw-finance',
@@ -278,7 +289,7 @@ const FEEDS = [
     publisherId: 'yahoo_tw',
     publisherName: 'Yahoo 奇摩新聞',
     defaultCategory: 'stock',
-    limit: 20,
+    limit: 60,
   },
   {
     id: 'yahoo-tw-lifestyle',
@@ -288,7 +299,7 @@ const FEEDS = [
     publisherId: 'yahoo_tw',
     publisherName: 'Yahoo 奇摩新聞',
     defaultCategory: 'life',
-    limit: 20,
+    limit: 60,
   },
   {
     id: 'yahoo-tw-health',
@@ -298,7 +309,7 @@ const FEEDS = [
     publisherId: 'yahoo_tw',
     publisherName: 'Yahoo 奇摩新聞',
     defaultCategory: 'life',
-    limit: 18,
+    limit: 60,
   },
   {
     id: 'yahoo-tw-society',
@@ -308,7 +319,7 @@ const FEEDS = [
     publisherId: 'yahoo_tw',
     publisherName: 'Yahoo 奇摩新聞',
     defaultCategory: 'society',
-    limit: 20,
+    limit: 60,
   },
   {
     id: 'yahoo-tw-tech',
@@ -318,7 +329,7 @@ const FEEDS = [
     publisherId: 'yahoo_tw',
     publisherName: 'Yahoo 奇摩新聞',
     defaultCategory: 'tech',
-    limit: 16,
+    limit: 60,
   },
   {
     id: 'yahoo-tw-sports',
@@ -328,7 +339,7 @@ const FEEDS = [
     publisherId: 'yahoo_tw',
     publisherName: 'Yahoo 奇摩新聞',
     defaultCategory: 'life',
-    limit: 16,
+    limit: 60,
   },
 
   // 中央廣播電台 RTI
@@ -340,7 +351,7 @@ const FEEDS = [
     publisherId: 'rti',
     publisherName: '中央廣播電台 RTI',
     defaultCategory: 'politics',
-    limit: 35,
+    limit: 160,
   },
 
   // 公視新聞 PTS
@@ -352,7 +363,7 @@ const FEEDS = [
     publisherId: 'pts',
     publisherName: '公視新聞 PTS',
     defaultCategory: 'politics',
-    limit: 25,
+    limit: 60,
   },
 
   // Newtalk 新頭殼
@@ -364,7 +375,7 @@ const FEEDS = [
     publisherId: 'newtalk',
     publisherName: 'Newtalk 新頭殼',
     defaultCategory: 'politics',
-    limit: 30,
+    limit: 100,
   },
   {
     id: 'newtalk-pol',
@@ -374,7 +385,7 @@ const FEEDS = [
     publisherId: 'newtalk',
     publisherName: 'Newtalk 新頭殼',
     defaultCategory: 'politics',
-    limit: 25,
+    limit: 100,
   },
   {
     id: 'newtalk-fin',
@@ -384,7 +395,7 @@ const FEEDS = [
     publisherId: 'newtalk',
     publisherName: 'Newtalk 新頭殼',
     defaultCategory: 'stock',
-    limit: 25,
+    limit: 100,
   },
   {
     id: 'newtalk-life',
@@ -394,7 +405,7 @@ const FEEDS = [
     publisherId: 'newtalk',
     publisherName: 'Newtalk 新頭殼',
     defaultCategory: 'life',
-    limit: 25,
+    limit: 100,
   },
   {
     id: 'newtalk-soc',
@@ -404,7 +415,7 @@ const FEEDS = [
     publisherId: 'newtalk',
     publisherName: 'Newtalk 新頭殼',
     defaultCategory: 'society',
-    limit: 25,
+    limit: 100,
   },
 
   // ETtoday 新聞雲
@@ -416,7 +427,7 @@ const FEEDS = [
     publisherId: 'ettoday',
     publisherName: 'ETtoday 新聞雲',
     defaultCategory: 'life',
-    limit: 20,
+    limit: 60,
   },
   {
     id: 'ettoday-soc',
@@ -426,7 +437,7 @@ const FEEDS = [
     publisherId: 'ettoday',
     publisherName: 'ETtoday 新聞雲',
     defaultCategory: 'society',
-    limit: 20,
+    limit: 60,
   },
   {
     id: 'ettoday-lifestyle',
@@ -436,7 +447,7 @@ const FEEDS = [
     publisherId: 'ettoday',
     publisherName: 'ETtoday 新聞雲',
     defaultCategory: 'life',
-    limit: 20,
+    limit: 60,
   },
   {
     id: 'ettoday-finance',
@@ -446,7 +457,7 @@ const FEEDS = [
     publisherId: 'ettoday',
     publisherName: 'ETtoday 新聞雲',
     defaultCategory: 'stock',
-    limit: 18,
+    limit: 60,
   },
   {
     id: 'ettoday-health',
@@ -456,7 +467,7 @@ const FEEDS = [
     publisherId: 'ettoday',
     publisherName: 'ETtoday 新聞雲',
     defaultCategory: 'life',
-    limit: 18,
+    limit: 60,
   },
   {
     id: 'ettoday-travel',
@@ -466,7 +477,7 @@ const FEEDS = [
     publisherId: 'ettoday',
     publisherName: 'ETtoday 新聞雲',
     defaultCategory: 'life',
-    limit: 18,
+    limit: 60,
   },
   {
     id: 'ettoday-pet',
@@ -476,7 +487,7 @@ const FEEDS = [
     publisherId: 'ettoday',
     publisherName: 'ETtoday 新聞雲',
     defaultCategory: 'life',
-    limit: 14,
+    limit: 50,
   },
   {
     id: 'ettoday-sport',
@@ -486,7 +497,7 @@ const FEEDS = [
     publisherId: 'ettoday',
     publisherName: 'ETtoday 新聞雲',
     defaultCategory: 'life',
-    limit: 15,
+    limit: 50,
   },
   {
     id: 'ettoday-star',
@@ -496,7 +507,7 @@ const FEEDS = [
     publisherId: 'ettoday',
     publisherName: 'ETtoday 新聞雲',
     defaultCategory: 'life',
-    limit: 15,
+    limit: 50,
   },
 
   // 關鍵評論網 The News Lens
@@ -508,7 +519,7 @@ const FEEDS = [
     publisherId: 'thenewslens',
     publisherName: '關鍵評論網 TNL',
     defaultCategory: 'politics',
-    limit: 18,
+    limit: 50,
   },
 
   // 科技新報 TechNews
@@ -520,7 +531,7 @@ const FEEDS = [
     publisherId: 'technews',
     publisherName: '科技新報 TechNews',
     defaultCategory: 'tech',
-    limit: 16,
+    limit: 50,
   },
 
   // 報導者 The Reporter
@@ -532,7 +543,7 @@ const FEEDS = [
     publisherId: 'twreporter',
     publisherName: '報導者 The Reporter',
     defaultCategory: 'law',
-    limit: 14,
+    limit: 40,
   },
 
   // ======================== 國外新聞 (依國家分類) ========================
@@ -1152,7 +1163,7 @@ const FEEDS = [
     limit: 16,
   },
 
-  // 全球綜合 (INTL)
+  // 全球綜合 (INTL — 強化繁體中文國際新聞來源)
   {
     id: 'bbc-trad',
     url: 'https://feeds.bbci.co.uk/zhongwen/trad/rss.xml',
@@ -1161,7 +1172,7 @@ const FEEDS = [
     publisherId: 'bbc_zh',
     publisherName: 'BBC 中文',
     defaultCategory: 'world',
-    limit: 20,
+    limit: 30,
   },
   {
     id: 'cna-intworld',
@@ -1171,7 +1182,37 @@ const FEEDS = [
     publisherId: 'cna_intl',
     publisherName: '中央社國際',
     defaultCategory: 'world',
-    limit: 20,
+    limit: 35,
+  },
+  {
+    id: 'ltn-world',
+    url: 'https://news.ltn.com.tw/rss/world.xml',
+    scope: 'international',
+    countryCode: 'INTL',
+    publisherId: 'ltn_intl',
+    publisherName: '自由時報國際',
+    defaultCategory: 'world',
+    limit: 40,
+  },
+  {
+    id: 'ettoday-intl',
+    url: 'https://feeds.feedburner.com/ettoday/global',
+    scope: 'international',
+    countryCode: 'INTL',
+    publisherId: 'ettoday_intl',
+    publisherName: 'ETtoday 國際',
+    defaultCategory: 'world',
+    limit: 40,
+  },
+  {
+    id: 'newtalk-intl',
+    url: 'https://newtalk.tw/rss/category/1',
+    scope: 'international',
+    countryCode: 'INTL',
+    publisherId: 'newtalk_intl',
+    publisherName: 'Newtalk 國際',
+    defaultCategory: 'world',
+    limit: 50,
   },
   {
     id: 'bbc-world',

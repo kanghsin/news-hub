@@ -12,7 +12,14 @@ const {
   pruneExpired,
 } = require('../db/database');
 const { classifyArticle, extractKeywords } = require('./classifier');
-const { fetchAndExtractArticle, resolveUrl, USER_AGENT } = require('./articleExtractor');
+const {
+  fetchAndExtractArticle,
+  decodeHtmlBuffer,
+  cleanText,
+  escapeHtml,
+  resolveUrl,
+  USER_AGENT,
+} = require('./articleExtractor');
 const { refreshAllTrendScores } = require('./trending');
 
 const SCRAPE_INTERVAL_MS = 10 * 60 * 1000; // Every 10 minutes
@@ -103,9 +110,9 @@ function stripHtmlText(html) {
   try {
     const $ = cheerio.load(html);
     $('script, style').remove();
-    return $.text().replace(/\s+/g, ' ').trim();
+    return cleanText($.text());
   } catch {
-    return String(html).replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
+    return cleanText(String(html).replace(/<[^>]+>/g, ' '));
   }
 }
 
@@ -136,7 +143,7 @@ async function runPool(items, concurrency, worker) {
   return results;
 }
 
-async function fetchFeedXml(url, timeoutMs = 8000) {
+async function fetchFeedXml(url, timeoutMs = 12000) {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
@@ -149,7 +156,9 @@ async function fetchFeedXml(url, timeoutMs = 8000) {
       },
     });
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
-    return await res.text();
+    const arrayBuf = await res.arrayBuffer();
+    const contentType = res.headers.get('content-type') || '';
+    return decodeHtmlBuffer(arrayBuf, contentType);
   } finally {
     clearTimeout(timer);
   }
@@ -161,31 +170,33 @@ async function ingestFeed(feedConfig) {
   const country = COUNTRY_MAP[feedConfig.countryCode] || COUNTRY_MAP.INTL;
 
   try {
-    const xml = await fetchFeedXml(feedConfig.url, 8000);
+    const xml = await fetchFeedXml(feedConfig.url, 12000);
     const feed = await rssParser.parseString(xml);
-    const items = (feed.items || []).slice(0, feedConfig.limit || 20);
+    const items = (feed.items || []).slice(0, feedConfig.limit || 25);
     let inserted = 0;
     const newArticles = [];
 
     for (const item of items) {
       const url = cleanUrl(item.link || item.guid);
-      const title = (item.title || '').replace(/\s+/g, ' ').trim();
+      const title = cleanText(item.title || '');
       if (!url || !title || !url.startsWith('http')) continue;
 
       const publishedAt = parsePublishedMs(item);
-      if (publishedAt < cutoff) continue; // Strictly enforce 14-day window
+      if (publishedAt < cutoff) continue;
 
       const existing = stmts.getArticleByUrl.get(url);
       if (existing) continue;
 
-      const rssSummary = stripHtmlText(item.contentSnippet || item.summary || item.content || '').slice(0, 320);
+      const rssFullText = stripHtmlText(item.contentEncoded || item.content || '');
+      const rssSummary = stripHtmlText(item.contentSnippet || item.summary || rssFullText).slice(0, 320);
+      const initialBody = rssFullText.length > rssSummary.length ? rssFullText : rssSummary;
       const rssImages = extractRssImages(item, url);
       const coverImage = rssImages[0] ? rssImages[0].url : '';
 
       const { category, categoryLabel } = classifyArticle({
         title,
         summary: rssSummary,
-        contentText: '',
+        contentText: initialBody,
         defaultCategory: feedConfig.defaultCategory,
         scope: feedConfig.scope,
       });
@@ -198,8 +209,8 @@ async function ingestFeed(feedConfig) {
         url,
         title,
         summary: rssSummary,
-        content_html: rssSummary ? `<p>${rssSummary}</p>` : '',
-        content_text: rssSummary,
+        content_html: initialBody ? `<p>${escapeHtml(initialBody)}</p>` : '',
+        content_text: initialBody,
         images_json: JSON.stringify(rssImages),
         cover_image: coverImage,
         scope: feedConfig.scope,
