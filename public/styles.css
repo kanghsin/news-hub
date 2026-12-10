@@ -171,6 +171,23 @@ a {
   background: var(--surface-alt);
   font-size: 0.9rem;
   transition: border-color 0.2s, background 0.2s, box-shadow 0.2s;
+  -webkit-appearance: none;
+  appearance: none;
+}
+
+.header-search input::-webkit-search-decoration,
+.header-search input::-webkit-search-cancel-button,
+.header-search input::-webkit-search-results-button,
+.header-search input::-webkit-search-results-decoration {
+  -webkit-appearance: none;
+  display: none;
+}
+
+.header-search input::-ms-clear,
+.header-search input::-ms-reveal {
+  display: none;
+  width: 0;
+  height: 0;
 }
 
 .header-search input:focus {
