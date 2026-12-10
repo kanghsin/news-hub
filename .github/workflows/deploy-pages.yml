@@ -2,8 +2,8 @@ name: Update News & Deploy GitHub Pages
 
 on:
   schedule:
-    # Run automatically every 10 minutes
-    - cron: '*/10 * * * *'
+    # Run every 10 minutes at off-peak offset minutes (avoids GitHub :00/:30 thundering herd delays)
+    - cron: '3,13,23,33,43,53 * * * *'
   push:
     branches: ['main']
   workflow_dispatch:
@@ -39,9 +39,12 @@ jobs:
 
       - name: Scrape domestic (21d) & international (14d) news with full text and build static site
         env:
-          PREV_STORE_URL: https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}/data/articles-store.json
           MAX_FULL_SCRAPE: '850'
-        run: npm run build:static
+        run: |
+          REPO_NAME="${GITHUB_REPOSITORY#*/}"
+          export PREV_STORE_URL="https://${GITHUB_REPOSITORY_OWNER}.github.io/${REPO_NAME}/data/articles-store.json"
+          echo "Using archive URL: $PREV_STORE_URL"
+          npm run build:static
 
       - name: Setup GitHub Pages
         uses: actions/configure-pages@v5

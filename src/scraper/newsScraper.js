@@ -353,9 +353,14 @@ async function runScrapeCycle(reason = 'scheduled', options = {}) {
     // 1. Prune articles older than 14 days
     const pruned = pruneExpired();
 
-    // 2. Fetch all RSS feeds in parallel (concurrency 20, hard 12s timeout per feed)
+    // 2. Fetch all RSS feeds in parallel (concurrency 20, hard 15s total guard per feed)
     const rssStart = Date.now();
-    const perFeedNew = await runPool(FEEDS, 20, (feed) => ingestFeed(feed));
+    const perFeedNew = await runPool(FEEDS, 20, (feed) =>
+      Promise.race([
+        ingestFeed(feed),
+        new Promise((resolve) => setTimeout(() => resolve([]), 15000)),
+      ])
+    );
     const newlyInserted = perFeedNew.flat();
     console.log(
       `[Scraper] RSS phase done in ${((Date.now() - rssStart) / 1000).toFixed(1)}s — new items: ${newlyInserted.length}`

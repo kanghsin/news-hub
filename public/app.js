@@ -398,6 +398,28 @@
         if (!res.ok) return;
         const freshMeta = await res.json();
         const st = freshMeta.status;
+
+        // Also check GitHub public Actions status when running on github.io
+        if (st && window.location.hostname.endsWith('github.io')) {
+          try {
+            const owner = window.location.hostname.split('.')[0];
+            const repo = window.location.pathname.split('/').filter(Boolean)[0];
+            if (owner && repo) {
+              const ghRes = await fetch(`https://api.github.com/repos/${owner}/${repo}/actions/runs?per_page=1`);
+              if (ghRes.ok) {
+                const ghData = await ghRes.json();
+                const latestRun = ghData.workflow_runs?.[0];
+                if (latestRun) {
+                  st.ghRunning = latestRun.status === 'in_progress' || latestRun.status === 'queued';
+                  st.ghActionsUrl = `https://github.com/${owner}/${repo}/actions/workflows/deploy-pages.yml`;
+                }
+              }
+            }
+          } catch {
+            // ignore GitHub API rate-limit errors
+          }
+        }
+
         if (st) {
           state.status = st;
           renderStatus();
@@ -485,13 +507,22 @@
       els.syncCountdown.textContent = '同步國內外新聞與全文圖片...';
       return;
     }
+    if (IS_STATIC && st.ghRunning) {
+      els.syncDot.classList.add('running');
+      els.syncCountdown.textContent = 'GitHub 雲端正在抓取中...';
+      return;
+    }
+    if (IS_STATIC) {
+      els.syncDot.classList.remove('running');
+    }
     if (!st.nextRunAt) {
       els.syncCountdown.textContent = '每 10 分鐘自動排程';
       return;
     }
     const remainingSec = Math.max(0, Math.floor((st.nextRunAt - Date.now()) / 1000));
     if (IS_STATIC && remainingSec === 0) {
-      els.syncCountdown.textContent = '排程更新進行中...';
+      const ago = st.lastRunFinishedAt ? formatRelativeTime(st.lastRunFinishedAt) : '稍早';
+      els.syncCountdown.textContent = `上次更新 ${ago} · 等待 GitHub 排程`;
       return;
     }
     const m = String(Math.floor(remainingSec / 60)).padStart(2, '0');
@@ -1219,7 +1250,17 @@
         <span class="sync-stat-label">過期自動清理</span>
         <span class="sync-stat-value">${prunedCount} 篇</span>
       </div>
-    `;
+    ` +
+      (IS_STATIC
+        ? `<div class="sync-stat-card" style="grid-column: 1 / -1; background: var(--accent-blue-soft); border-color: var(--accent-blue);">
+            <span class="sync-stat-label" style="color: var(--accent-blue); font-weight: 700;">ℹ️ GitHub 雲端排程說明</span>
+            <span style="font-size: 0.82rem; color: var(--text-secondary); line-height: 1.55;">
+              已設定 GitHub Actions 每 10 分鐘（:03/:13/:23/:33/:43/:53）自動爬取並更新網站；免費版 GitHub 排程在尖峰時段偶爾會延遲數分鐘。
+              若想立刻強制雲端抓取，可點此
+              <a href="${esc(st.ghActionsUrl || 'https://github.com/kanghsin/news-hub/actions/workflows/deploy-pages.yml')}" target="_blank" rel="noopener noreferrer" style="color: var(--accent-blue); font-weight: 700; text-decoration: underline;">前往 GitHub Actions 點擊 Run workflow ↗</a>
+            </span>
+          </div>`
+        : '');
 
     const freshList = Array.isArray(st.newArticles) && st.newArticles.length > 0 ? st.newArticles : [];
     let displayList = freshList;
