@@ -133,6 +133,7 @@
     syncStatsGrid: document.getElementById('syncStatsGrid'),
     syncNewsHeading: document.getElementById('syncNewsHeading'),
     syncNewsList: document.getElementById('syncNewsList'),
+    mobileRefreshBtn: document.getElementById('mobileRefreshBtn'),
     backToTopBtn: document.getElementById('backToTopBtn'),
     toastContainer: document.getElementById('toastContainer'),
   };
@@ -1880,8 +1881,12 @@
 
   function handleWindowScroll() {
     const y = window.scrollY || document.documentElement.scrollTop || 0;
+    const showFab = y > 0;
     if (els.backToTopBtn) {
-      els.backToTopBtn.classList.toggle('visible', y > 0);
+      els.backToTopBtn.classList.toggle('visible', showFab);
+    }
+    if (els.mobileRefreshBtn) {
+      els.mobileRefreshBtn.classList.toggle('visible', showFab);
     }
   }
 
@@ -1889,6 +1894,24 @@
   window.addEventListener('resize', syncMobileStickyOffset, { passive: true });
   if (document.fonts && document.fonts.ready) {
     document.fonts.ready.then(syncMobileStickyOffset).catch(() => {});
+  }
+  if (els.mobileRefreshBtn) {
+    els.mobileRefreshBtn.addEventListener('click', async () => {
+      if (els.mobileRefreshBtn.disabled) return;
+      els.mobileRefreshBtn.disabled = true;
+      els.mobileRefreshBtn.classList.add('spinning');
+      try {
+        await Promise.all([fetchMeta(true), fetchTrending(true)]);
+        renderFilters();
+        await fetchArticles();
+        showToast('已重新整理最新新聞');
+      } catch {
+        showToast('重新整理失敗，請稍後再試');
+      } finally {
+        els.mobileRefreshBtn.classList.remove('spinning');
+        els.mobileRefreshBtn.disabled = false;
+      }
+    });
   }
   if (els.backToTopBtn) {
     els.backToTopBtn.addEventListener('click', () => {

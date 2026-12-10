@@ -1861,6 +1861,10 @@ a {
   gap: 8px;
 }
 
+.mobile-fab-refresh {
+  display: none;
+}
+
 .back-to-top {
   position: fixed;
   right: 24px;
@@ -1977,6 +1981,48 @@ a {
     height: 36px;
     font-size: 1rem;
   }
+
+  .mobile-fab-refresh {
+    position: fixed;
+    right: 24px;
+    bottom: 84px;
+    z-index: 90;
+    width: 48px;
+    height: 48px;
+    border-radius: 50%;
+    background: var(--surface);
+    color: var(--accent-blue);
+    border: 1.5px solid var(--border);
+    display: grid;
+    place-items: center;
+    box-shadow: 0 8px 22px rgba(15, 23, 42, 0.16);
+    opacity: 0;
+    visibility: hidden;
+    pointer-events: none;
+    transform: translateY(14px) scale(0.9);
+    transition: opacity 0.22s ease, transform 0.22s ease, visibility 0.22s ease, background 0.16s ease;
+  }
+
+  .mobile-fab-refresh.visible {
+    opacity: 1;
+    visibility: visible;
+    pointer-events: auto;
+    transform: translateY(0) scale(1);
+  }
+
+  .mobile-fab-refresh:active {
+    transform: translateY(0) scale(0.94);
+    background: var(--accent-blue-soft);
+  }
+
+  .mobile-fab-refresh.spinning svg {
+    animation: fabSpin 0.8s linear infinite;
+  }
+}
+
+@keyframes fabSpin {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
 }
 
 @media (max-width: 640px) {
