@@ -1842,19 +1842,16 @@ a {
 }
 
 @media (max-width: 768px) {
-  .site-header.mobile-compact .brand,
-  .site-header.mobile-compact .header-actions {
-    display: none;
+  .site-header {
+    top: var(--mobile-sticky-top, -68px);
   }
 
-  .site-header.mobile-compact .header-inner {
-    padding-top: 8px;
-    padding-bottom: 8px;
-    gap: 0;
+  .header-inner {
+    gap: 10px;
   }
 
-  .site-header.mobile-compact .header-search {
-    order: 0;
+  .header-search {
+    order: 3;
     max-width: 100%;
     flex-basis: 100%;
     width: 100%;

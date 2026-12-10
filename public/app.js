@@ -502,6 +502,7 @@
       `台灣21天・國外14天共 ${st.totalActiveArticles || 0} 篇 · 來源 ${st.workingFeeds || 0}/${st.totalFeeds || 0} · 更新於 ${lastTime}`;
 
     updateCountdownText();
+    syncMobileStickyOffset();
   }
 
   function updateCountdownText() {
@@ -1720,36 +1721,37 @@
     if (e.target === els.imageLightbox) closeLightbox();
   });
 
-  // Floating Back-to-Top button + Mobile sticky search-only compact header (with hysteresis to avoid scroll jitter)
-  let mobileHeaderCompact = false;
+  // Floating Back-to-Top button + zero-flicker native CSS sticky search offset on mobile
+  function syncMobileStickyOffset() {
+    if (!els.siteHeader || !els.searchForm) return;
+    if (window.innerWidth <= 768) {
+      const headerRect = els.siteHeader.getBoundingClientRect();
+      const searchRect = els.searchForm.getBoundingClientRect();
+      const offset = Math.max(0, Math.round(searchRect.top - headerRect.top - 8));
+      els.siteHeader.style.setProperty('--mobile-sticky-top', `-${offset}px`);
+    } else {
+      els.siteHeader.style.removeProperty('--mobile-sticky-top');
+    }
+  }
+
   function handleWindowScroll() {
     const y = window.scrollY || document.documentElement.scrollTop || 0;
     if (els.backToTopBtn) {
       els.backToTopBtn.classList.toggle('visible', y > 0);
     }
-    if (els.siteHeader) {
-      if (window.innerWidth <= 768) {
-        if (!mobileHeaderCompact && y > 90) {
-          mobileHeaderCompact = true;
-          els.siteHeader.classList.add('mobile-compact');
-        } else if (mobileHeaderCompact && y < 30) {
-          mobileHeaderCompact = false;
-          els.siteHeader.classList.remove('mobile-compact');
-        }
-      } else if (mobileHeaderCompact) {
-        mobileHeaderCompact = false;
-        els.siteHeader.classList.remove('mobile-compact');
-      }
-    }
   }
 
   window.addEventListener('scroll', handleWindowScroll, { passive: true });
-  window.addEventListener('resize', handleWindowScroll, { passive: true });
+  window.addEventListener('resize', syncMobileStickyOffset, { passive: true });
+  if (document.fonts && document.fonts.ready) {
+    document.fonts.ready.then(syncMobileStickyOffset).catch(() => {});
+  }
   if (els.backToTopBtn) {
     els.backToTopBtn.addEventListener('click', () => {
       window.scrollTo({ top: 0, behavior: 'smooth' });
     });
   }
+  syncMobileStickyOffset();
   handleWindowScroll();
 
   document.addEventListener('keydown', (e) => {
