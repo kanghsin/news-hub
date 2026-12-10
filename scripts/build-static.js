@@ -1,5 +1,6 @@
 const fs = require('node:fs');
 const path = require('node:path');
+const crypto = require('node:crypto');
 const { CATEGORIES, LIFE_SUBTOPICS, COUNTRIES, DOMESTIC_PUBLISHERS, PUBLISHERS_BY_COUNTRY } = require('../src/config/sources');
 const {
   db,
@@ -18,7 +19,7 @@ const ROOT_DIR = path.join(__dirname, '..');
 const PUBLIC_DIR = path.join(ROOT_DIR, 'public');
 const DIST_DIR = path.join(ROOT_DIR, 'dist');
 const DATA_OUT_DIR = path.join(DIST_DIR, 'data');
-const ARTICLES_OUT_DIR = path.join(DATA_OUT_DIR, 'articles');
+const CHUNKS_OUT_DIR = path.join(DATA_OUT_DIR, 'chunks');
 
 /**
  * Rewrite /api/image-proxy?url=... into direct image URLs with referrerpolicy="no-referrer"
@@ -154,20 +155,23 @@ async function main() {
 
   // Clean and prepare dist/
   fs.rmSync(DIST_DIR, { recursive: true, force: true });
-  fs.mkdirSync(ARTICLES_OUT_DIR, { recursive: true });
+  fs.mkdirSync(CHUNKS_OUT_DIR, { recursive: true });
 
-  // Copy public assets and inject static flag + cache-busting query params into index.html
-  const buildVer = Date.now();
+  // Inline styles.css directly into index.html (eliminates render-blocking CSS request & cold CDN misses!)
+  // and use content-hash ?v=<hash> for app.js so browser & CDN keep app.js cached across 5-min data updates.
   const indexHtml = fs.readFileSync(path.join(PUBLIC_DIR, 'index.html'), 'utf8');
+  const stylesCss = fs.readFileSync(path.join(PUBLIC_DIR, 'styles.css'), 'utf8');
+  const appJsBuf = fs.readFileSync(path.join(PUBLIC_DIR, 'app.js'));
+  const appHash = crypto.createHash('sha256').update(appJsBuf).digest('hex').slice(0, 10);
+
   const staticIndexHtml = indexHtml
-    .replace('href="./styles.css"', `href="./styles.css?v=${buildVer}"`)
+    .replace('<link rel="stylesheet" href="./styles.css" />', `<style>${stylesCss}</style>`)
     .replace(
       '<script src="./app.js"></script>',
-      `<script>window.__NEWS_HUB_STATIC__ = true;</script>\n  <script src="./app.js?v=${buildVer}"></script>`
+      `<script>window.__NEWS_HUB_STATIC__ = true;</script>\n  <script src="./app.js?v=${appHash}" defer></script>`
     );
   fs.writeFileSync(path.join(DIST_DIR, 'index.html'), staticIndexHtml, 'utf8');
-  fs.copyFileSync(path.join(PUBLIC_DIR, 'styles.css'), path.join(DIST_DIR, 'styles.css'));
-  fs.copyFileSync(path.join(PUBLIC_DIR, 'app.js'), path.join(DIST_DIR, 'app.js'));
+  fs.writeFileSync(path.join(DIST_DIR, 'app.js'), appJsBuf);
   fs.writeFileSync(path.join(DIST_DIR, '.nojekyll'), '', 'utf8');
 
   // Query all active articles (Taiwan 21 days, International 14 days)
@@ -182,9 +186,11 @@ async function main() {
     )
     .all(domCutoff, intlCutoff);
 
+  const CHUNK_SIZE = 60;
   const listItems = [];
   const storeRows = [];
   const fullById = new Map();
+  const chunks = [];
 
   for (const row of allRows) {
     let images = [];
@@ -200,12 +206,16 @@ async function main() {
     if (safeText.length < 25 && safeSummary.length < 25) continue;
     const staticHtml = safeText ? rewriteHtmlForStatic(row.content_html) : '';
 
-    // Lightweight index record for instant client-side filtering & search
+    const itemIdx = listItems.length;
+    const chunkIdx = Math.floor(itemIdx / CHUNK_SIZE);
+
+    // Lightweight index record for instant client-side filtering & search (compact summary + chunk pointer)
     listItems.push({
       id: row.id,
+      c: chunkIdx,
       url: row.url,
       title: row.title,
-      summary: safeSummary,
+      summary: safeSummary.slice(0, 140),
       cover_image: row.cover_image || '',
       image_count: images.length || (row.cover_image ? 1 : 0),
       scope: row.scope,
@@ -221,41 +231,13 @@ async function main() {
       trend_score: row.trend_score,
     });
 
-    fullById.set(row.id, {
-      h: staticHtml,
-      w: safeText.length,
-      i: images,
-      t: staticHtml ? '' : safeText,
-      country_code: row.country_code,
-    });
+    const compactFull = staticHtml
+      ? { h: staticHtml, w: safeText.length, i: images }
+      : { h: '', w: safeText.length, i: images, t: safeText };
 
-    // Per-article full JSON (full text + inline HTML + images)
-    fs.writeFileSync(
-      path.join(ARTICLES_OUT_DIR, `${row.id}.json`),
-      JSON.stringify({
-        id: row.id,
-        url: row.url,
-        title: row.title,
-        summary: safeSummary,
-        content_html: staticHtml,
-        content_text: safeText,
-        images,
-        cover_image: row.cover_image || '',
-        scope: row.scope,
-        country_code: row.country_code,
-        country_name: row.country_name,
-        region: row.region,
-        publisher_id: row.publisher_id,
-        publisher_name: row.publisher_name,
-        category: row.category,
-        category_label: row.category_label,
-        published_at: row.published_at,
-        fetched_at: row.fetched_at,
-        full_scraped: row.full_scraped,
-        trend_score: row.trend_score,
-      }),
-      'utf8'
-    );
+    fullById.set(row.id, compactFull);
+    if (!chunks[chunkIdx]) chunks[chunkIdx] = {};
+    chunks[chunkIdx][row.id] = compactFull;
 
     // Archive store record for rolling persistence across GitHub Actions runs
     storeRows.push({
@@ -265,6 +247,11 @@ async function main() {
       content_html: staticHtml,
       extractor_v: row.full_scraped !== 0 ? 5 : 0,
     });
+  }
+
+  // Write 60-article recency chunks (~55KB gzipped each) instead of 6,500 individual cold files
+  for (let idx = 0; idx < chunks.length; idx++) {
+    fs.writeFileSync(path.join(CHUNKS_OUT_DIR, `c${idx}.json`), JSON.stringify(chunks[idx] || {}), 'utf8');
   }
 
   const now = Date.now();
@@ -288,43 +275,52 @@ async function main() {
 
   const trending = getTodayTrending();
 
-  // Build compact hot-articles bundle (top newest overall + top newest per major country + all trending)
-  // so 95%+ of clicks open in 0ms with ZERO GitHub Pages CDN round-trip!
+  // 1. Tiny initial list (~220 items, ~28KB gzipped) so first page renders in <400ms on mobile!
+  const initialSet = new Set();
+  const initialItems = [];
+  const listById = new Map(listItems.map((it) => [it.id, it]));
+  const addInitial = (item) => {
+    if (!item || initialSet.has(item.id)) return;
+    initialSet.add(item.id);
+    initialItems.push(item);
+  };
+  for (const bucket of [trending.domestic, trending.international]) {
+    for (const art of bucket?.topArticles || []) addInitial(listById.get(art.id));
+  }
+  for (const item of listItems.slice(0, 60)) addInitial(item);
+  const initQuota = { TW: 36, JP: 24, US: 24, KR: 16, HK: 16, UK: 12, DE: 12, FR: 12, CA: 10, AU: 10, SG: 10, MY: 8, IN: 8, INTL: 12 };
+  const initCount = {};
+  for (const item of listItems) {
+    const q = initQuota[item.country_code];
+    if (!q) continue;
+    const cur = initCount[item.country_code] || 0;
+    if (cur >= q) continue;
+    initCount[item.country_code] = cur + 1;
+    addInitial(item);
+  }
+  initialItems.sort((a, b) => b.published_at - a.published_at);
+
+  // 2. Compact hot-articles full-content bundle (~120KB gzipped) for 0ms instant click open!
   const hotBundle = {};
   const addHot = (id) => {
     if (!id || hotBundle[id]) return;
     const entry = fullById.get(id);
-    if (!entry) return;
-    hotBundle[id] = entry.t
-      ? { h: entry.h, w: entry.w, i: entry.i, t: entry.t }
-      : { h: entry.h, w: entry.w, i: entry.i };
+    if (entry) hotBundle[id] = entry;
   };
-  // 1. All trending lead + top stories
+  for (const item of initialItems.slice(0, 150)) addHot(item.id);
   for (const bucket of [trending.domestic, trending.international]) {
     for (const art of bucket?.topArticles || []) addHot(art.id);
-  }
-  // 2. Top 260 newest articles across all countries
-  for (const item of listItems.slice(0, 260)) addHot(item.id);
-  // 3. Top 180 newest Taiwan articles + top 40 newest per key international country
-  const perCountryQuota = { TW: 180, JP: 40, US: 40, KR: 30, HK: 25, UK: 20, DE: 20, FR: 20 };
-  const perCountryCount = {};
-  for (const item of listItems) {
-    const quota = perCountryQuota[item.country_code];
-    if (!quota) continue;
-    const cur = perCountryCount[item.country_code] || 0;
-    if (cur >= quota) continue;
-    perCountryCount[item.country_code] = cur + 1;
-    addHot(item.id);
   }
 
   fs.writeFileSync(path.join(DATA_OUT_DIR, 'meta.json'), JSON.stringify(meta), 'utf8');
   fs.writeFileSync(path.join(DATA_OUT_DIR, 'trending.json'), JSON.stringify(trending), 'utf8');
+  fs.writeFileSync(path.join(DATA_OUT_DIR, 'articles-initial.json'), JSON.stringify(initialItems), 'utf8');
   fs.writeFileSync(path.join(DATA_OUT_DIR, 'articles.json'), JSON.stringify(listItems), 'utf8');
-  fs.writeFileSync(path.join(DATA_OUT_DIR, 'articles-hot.json'), JSON.stringify(hotBundle), 'utf8');
+  fs.writeFileSync(path.join(CHUNKS_OUT_DIR, 'hot.json'), JSON.stringify(hotBundle), 'utf8');
   fs.writeFileSync(path.join(DATA_OUT_DIR, 'articles-store.json'), JSON.stringify(storeRows), 'utf8');
 
   console.log(
-    `[BuildStatic] Done! Exported ${listItems.length} articles (full-scraped: ${listItems.filter((a) => a.full_scraped === 1).length}, hot-bundle: ${Object.keys(hotBundle).length}) to dist/`
+    `[BuildStatic] Done! Exported ${listItems.length} articles (initial: ${initialItems.length}, chunks: ${chunks.length}, hot: ${Object.keys(hotBundle).length}, full-scraped: ${listItems.filter((a) => a.full_scraped === 1).length}) to dist/`
   );
   process.exit(0);
 }

@@ -336,29 +336,71 @@
 
   const articleCache = new Map();
   const inFlightArticles = new Map();
+  const loadedChunks = new Set();
+  const inFlightChunks = new Map();
+  let staticFullLoaded = false;
+  let fullArticlesPromise = null;
 
-  async function loadHotArticlesBundle(bustCache = false) {
-    if (!IS_STATIC) return;
+  const SWR_CACHE_NAME = 'pulsenews-swr-v1';
+
+  async function readSwrJson(key) {
+    if (!('caches' in window)) return null;
     try {
-      const qs = bustCache ? `?t=${Date.now()}` : '';
-      const res = await fetch(`./data/articles-hot.json${qs}`);
-      if (!res.ok) return;
-      const bundle = await res.json();
-      if (!bundle || typeof bundle !== 'object') return;
-      for (const [id, payload] of Object.entries(bundle)) {
-        const meta = state.staticArticlesById.get(id);
-        if (!meta || !payload) continue;
-        articleCache.set(id, {
-          ...meta,
-          content_html: payload.h || '',
-          content_text: payload.t || '',
-          word_count: Number(payload.w) || (payload.t ? payload.t.length : 0),
-          images: Array.isArray(payload.i) ? payload.i : [],
-        });
-      }
+      const cache = await caches.open(SWR_CACHE_NAME);
+      const res = await cache.match(key);
+      return res ? await res.json() : null;
     } catch {
-      // Fallback transparently to per-article JSON
+      return null;
     }
+  }
+
+  async function writeSwrJson(key, data) {
+    if (!('caches' in window)) return;
+    try {
+      const cache = await caches.open(SWR_CACHE_NAME);
+      await cache.put(
+        key,
+        new Response(JSON.stringify(data), { headers: { 'Content-Type': 'application/json' } })
+      );
+    } catch {}
+  }
+
+  function hydrateChunkIntoCache(bundle) {
+    if (!bundle || typeof bundle !== 'object') return;
+    for (const [id, payload] of Object.entries(bundle)) {
+      if (!payload) continue;
+      const meta = state.staticArticlesById.get(id) || state.renderedItemsById.get(id) || { id };
+      articleCache.set(id, {
+        ...meta,
+        content_html: payload.h || '',
+        content_text: payload.t || '',
+        word_count: Number(payload.w) || (payload.t ? payload.t.length : 0),
+        images: Array.isArray(payload.i) ? payload.i : [],
+      });
+    }
+  }
+
+  async function loadChunk(chunkKey, bustCache = false) {
+    if (!IS_STATIC) return;
+    if (!bustCache && loadedChunks.has(chunkKey)) return;
+    if (!bustCache && inFlightChunks.has(chunkKey)) return inFlightChunks.get(chunkKey);
+
+    const qs = bustCache ? `?t=${Date.now()}` : '';
+    const p = fetch(`./data/chunks/${chunkKey}.json${qs}`)
+      .then((res) => (res.ok ? res.json() : null))
+      .then((bundle) => {
+        if (bundle) {
+          hydrateChunkIntoCache(bundle);
+          loadedChunks.add(chunkKey);
+        }
+      })
+      .catch(() => {})
+      .finally(() => {
+        inFlightChunks.delete(chunkKey);
+      });
+
+    inFlightChunks.set(chunkKey, p);
+    return p;
   }
 
   function fetchFullArticle(articleId, forceRefresh = false) {
@@ -368,10 +410,30 @@
     if (!forceRefresh && inFlightArticles.has(articleId)) {
       return inFlightArticles.get(articleId);
     }
-    const url = IS_STATIC
-      ? `./data/articles/${encodeURIComponent(articleId)}.json${forceRefresh ? `?t=${Date.now()}` : ''}`
-      : `/api/articles/${encodeURIComponent(articleId)}${forceRefresh ? '?refresh=1' : ''}`;
 
+    if (IS_STATIC) {
+      const promise = (async () => {
+        let meta = state.staticArticlesById.get(articleId) || state.renderedItemsById.get(articleId);
+        if (!meta && fullArticlesPromise) {
+          await fullArticlesPromise;
+          meta = state.staticArticlesById.get(articleId);
+        }
+        if (meta && typeof meta.c === 'number') {
+          await loadChunk(`c${meta.c}`, forceRefresh);
+          if (articleCache.has(articleId)) return articleCache.get(articleId);
+        }
+        // Fallback: ensure hot chunk loaded
+        await loadChunk('hot', forceRefresh);
+        if (articleCache.has(articleId)) return articleCache.get(articleId);
+        throw new Error('無法載入文章');
+      })().finally(() => {
+        inFlightArticles.delete(articleId);
+      });
+      inFlightArticles.set(articleId, promise);
+      return promise;
+    }
+
+    const url = `/api/articles/${encodeURIComponent(articleId)}${forceRefresh ? '?refresh=1' : ''}`;
     const promise = fetch(url)
       .then((res) => {
         if (!res.ok) throw new Error('無法載入文章');
@@ -390,8 +452,17 @@
   }
 
   function prefetchArticle(articleId) {
-    if (!articleId || articleCache.has(articleId) || inFlightArticles.has(articleId)) return;
-    fetchFullArticle(articleId, false).catch(() => {});
+    if (!articleId || articleCache.has(articleId)) return;
+    if (IS_STATIC) {
+      const meta = state.staticArticlesById.get(articleId) || state.renderedItemsById.get(articleId);
+      if (meta && typeof meta.c === 'number') {
+        loadChunk(`c${meta.c}`, false);
+      }
+      return;
+    }
+    if (!inFlightArticles.has(articleId)) {
+      fetchFullArticle(articleId, false).catch(() => {});
+    }
   }
 
   let prefetchTimer = null;
@@ -399,47 +470,89 @@
     if (!Array.isArray(items) || !items.length) return;
     if (prefetchTimer) clearTimeout(prefetchTimer);
     prefetchTimer = setTimeout(async () => {
-      const missing = items.map((i) => i.id).filter((id) => id && !articleCache.has(id)).slice(0, 12);
-      if (!missing.length) return;
-      let idx = 0;
-      const worker = async () => {
-        while (idx < missing.length) {
-          const id = missing[idx++];
-          if (articleCache.has(id)) continue;
-          try {
-            await fetchFullArticle(id, false);
-          } catch {}
+      if (IS_STATIC) {
+        // Prefetch at most 2 unique 60-article chunks covering the visible page!
+        const chunkIds = [];
+        for (const it of items) {
+          if (!it || articleCache.has(it.id) || typeof it.c !== 'number') continue;
+          const key = `c${it.c}`;
+          if (!loadedChunks.has(key) && !chunkIds.includes(key)) {
+            chunkIds.push(key);
+            if (chunkIds.length >= 2) break;
+          }
         }
-      };
-      await Promise.all([worker(), worker(), worker()]);
-    }, 220);
+        await Promise.all(chunkIds.map((k) => loadChunk(k, false)));
+        return;
+      }
+      const missing = items.map((i) => i.id).filter((id) => id && !articleCache.has(id)).slice(0, 8);
+      for (const id of missing) {
+        if (!articleCache.has(id)) {
+          try { await fetchFullArticle(id, false); } catch {}
+        }
+      }
+    }, 200);
+  }
+
+  function applyStaticMetaAndArticles(meta, articles, isFullList) {
+    if (!meta || !Array.isArray(articles)) return;
+    state.staticArticles = articles;
+    state.staticArticlesById = new Map(articles.map((a) => [a.id, a]));
+    meta.favoriteCountries = getLocalFavorites();
+    // During Stage 1 (initial ~220 subset), keep server-computed full facets from meta.json!
+    if (isFullList) {
+      staticFullLoaded = true;
+      meta.facets = computeStaticFacets(state.staticArticles, state.days);
+    }
+    state.meta = meta;
+    state.status = meta.status;
+    if (state.status?.lastRunFinishedAt) {
+      state.lastKnownFinishAt = state.status.lastRunFinishedAt;
+    }
+    renderFilters();
+    renderStatus();
   }
 
   // ==================== API / DATA FETCHERS ====================
   async function fetchMeta(bustCache = false) {
     if (IS_STATIC) {
       const qs = bustCache ? `?t=${Date.now()}` : '';
-      const [metaRes, artRes] = await Promise.all([
-        fetch(`./data/meta.json${qs}`),
-        fetch(`./data/articles.json${qs}`),
-      ]);
-      if (!metaRes.ok || !artRes.ok) return;
-      const meta = await metaRes.json();
-      const articles = await artRes.json();
-      state.staticArticles = Array.isArray(articles) ? articles : [];
-      state.staticArticlesById = new Map(state.staticArticles.map((a) => [a.id, a]));
-      if (bustCache) articleCache.clear();
-      meta.favoriteCountries = getLocalFavorites();
-      meta.facets = computeStaticFacets(state.staticArticles, state.days);
-      state.meta = meta;
-      state.status = meta.status;
-      if (state.status?.lastRunFinishedAt) {
-        state.lastKnownFinishAt = state.status.lastRunFinishedAt;
+      if (bustCache) {
+        articleCache.clear();
+        loadedChunks.clear();
+        staticFullLoaded = false;
       }
-      renderFilters();
-      renderStatus();
-      // Silently preload ~550 newest + trending full articles in background for 0ms click open!
-      loadHotArticlesBundle(bustCache);
+
+      // STAGE 1 (~35KB gzipped): fetch meta + lightweight initial ~220 newest/per-country articles for <0.5s first paint!
+      const [metaRes, initRes] = await Promise.all([
+        fetch(`./data/meta.json${qs}`),
+        fetch(`./data/articles-initial.json${qs}`),
+      ]);
+      if (!metaRes.ok || !initRes.ok) return;
+      const [meta, initArticles] = await Promise.all([metaRes.json(), initRes.json()]);
+
+      applyStaticMetaAndArticles(meta, Array.isArray(initArticles) ? initArticles : [], false);
+      writeSwrJson('./data/meta.json', meta);
+      writeSwrJson('./data/articles-initial.json', initArticles);
+
+      // STAGE 2 (Silent Background): preload hot full-articles chunk (0ms click!) + full 6,500 article index
+      loadChunk('hot', bustCache);
+      fullArticlesPromise = fetch(`./data/articles.json${qs}`)
+        .then((r) => (r.ok ? r.json() : null))
+        .then((fullArticles) => {
+          if (!Array.isArray(fullArticles) || !fullArticles.length) return;
+          applyStaticMetaAndArticles(state.meta || meta, fullArticles, true);
+          // Re-fill any hot-chunk entries with complete metadata if they loaded earlier
+          for (const [id, cached] of articleCache.entries()) {
+            const m = state.staticArticlesById.get(id);
+            if (m) articleCache.set(id, { ...m, ...cached, title: m.title, url: m.url });
+          }
+          fetchArticles();
+          if (els.countryWelcomeModal && !els.countryWelcomeModal.classList.contains('hidden')) {
+            renderWelcomeCountryGrid();
+          }
+        })
+        .catch(() => {});
+
       return;
     }
 
@@ -461,6 +574,7 @@
     const res = await fetch(url);
     if (!res.ok) return;
     const data = await res.json();
+    if (IS_STATIC) writeSwrJson('./data/trending.json', data);
     renderTrendingPanel('domestic', data.domestic, els.domesticHotTopics, els.domesticTrendingList);
     renderTrendingPanel('international', data.international, els.intlHotTopics, els.intlTrendingList);
     if (data.updatedAt) {
@@ -2122,7 +2236,27 @@
       openCountryWelcomeModal();
     }
 
-    // Load data in parallel in the background while user sees/picks their country
+    // Instant <100ms paint from local Cache API on repeat visits (Stale-While-Revalidate)
+    if (IS_STATIC) {
+      const [cachedMeta, cachedInit, cachedTrend] = await Promise.all([
+        readSwrJson('./data/meta.json'),
+        readSwrJson('./data/articles-initial.json'),
+        readSwrJson('./data/trending.json'),
+      ]);
+      if (cachedMeta && Array.isArray(cachedInit) && cachedInit.length) {
+        applyStaticMetaAndArticles(cachedMeta, cachedInit, false);
+        if (cachedTrend) {
+          renderTrendingPanel('domestic', cachedTrend.domestic, els.domesticHotTopics, els.domesticTrendingList);
+          renderTrendingPanel('international', cachedTrend.international, els.intlHotTopics, els.intlTrendingList);
+        }
+        fetchArticles();
+        if (els.countryWelcomeModal && !els.countryWelcomeModal.classList.contains('hidden')) {
+          renderWelcomeCountryGrid();
+        }
+      }
+    }
+
+    // Fetch fresh Stage-1 data (~35KB gzipped total) in parallel and refresh UI seamlessly
     await Promise.all([fetchMeta(), fetchTrending()]);
 
     // Refresh article counts inside the welcome modal if it's still open
