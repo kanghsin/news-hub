@@ -1,0 +1,240 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>全球脈動新聞觀測站 | 國內外即時新聞與今日趨勢</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;600;700&family=Noto+Serif+TC:wght@600;700;900&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <!-- Top Sticky Header -->
+  <header class="site-header">
+    <div class="container header-inner">
+      <div class="brand" id="brandHome" title="回到全部新聞">
+        <div class="brand-mark">脈</div>
+        <div>
+          <h1 class="brand-title">全球脈動新聞觀測站</h1>
+          <p class="brand-sub">14天國內外即時抓取 · 全文與圖片收錄</p>
+        </div>
+      </div>
+
+      <div class="header-search">
+        <span class="search-icon">🔍</span>
+        <input
+          type="search"
+          id="searchInput"
+          placeholder="搜尋新聞標題、內文、關鍵字或媒體..."
+          autocomplete="off"
+        />
+        <button id="clearSearchBtn" class="icon-clear hidden" title="清除搜尋">✕</button>
+      </div>
+
+      <div class="header-actions">
+        <div class="sync-pill" id="syncPill" title="每 10 分鐘自動抓取最新新聞">
+          <span class="pulse-dot" id="syncDot"></span>
+          <div class="sync-text">
+            <span id="syncStatusLabel">每 10 分鐘自動抓取</span>
+            <small id="syncCountdown">載入排程狀態...</small>
+          </div>
+        </div>
+        <button class="btn-primary" id="manualScrapeBtn">
+          <span class="btn-icon">↻</span> 立即抓取
+        </button>
+        <button class="btn-ghost icon-only" id="themeToggleBtn" title="切換深淺色模式">🌙</button>
+      </div>
+    </div>
+  </header>
+
+  <main class="container main-content">
+    <!-- SECTION 1: 今日趨勢 (國內 & 國外重要話題) -->
+    <section class="trending-section" aria-label="今日趨勢">
+      <div class="section-header">
+        <div class="section-title-group">
+          <span class="live-badge">TODAY'S TRENDING</span>
+          <h2>🔥 今日趨勢・重要話題</h2>
+        </div>
+        <div class="section-meta" id="trendingUpdatedText">
+          依據跨媒體報導熱度與時效性即時分析
+        </div>
+      </div>
+
+      <div class="trending-grid">
+        <!-- 國內趨勢 -->
+        <div class="trending-panel domestic-panel">
+          <div class="panel-header">
+            <div class="panel-title">
+              <span class="flag-badge">🇹🇼</span>
+              <h3>國內趨勢新聞（重要話題）</h3>
+            </div>
+            <button class="link-btn" data-quick-scope="domestic">查看全部國內 →</button>
+          </div>
+          <div class="hot-topics-bar" id="domesticHotTopics">
+            <span class="topic-placeholder">正在分析國內重要話題...</span>
+          </div>
+          <div class="trending-stories" id="domesticTrendingList">
+            <div class="skeleton-card"></div>
+            <div class="skeleton-card"></div>
+          </div>
+        </div>
+
+        <!-- 國外趨勢 -->
+        <div class="trending-panel intl-panel">
+          <div class="panel-header">
+            <div class="panel-title">
+              <span class="flag-badge">🌍</span>
+              <h3>國外趨勢新聞（重要話題）</h3>
+            </div>
+            <button class="link-btn" data-quick-scope="international">查看全部國外 →</button>
+          </div>
+          <div class="hot-topics-bar" id="intlHotTopics">
+            <span class="topic-placeholder">正在分析國外重要話題...</span>
+          </div>
+          <div class="trending-stories" id="intlTrendingList">
+            <div class="skeleton-card"></div>
+            <div class="skeleton-card"></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- SECTION 2: 多維度篩選控制台 -->
+    <section class="filter-dock" id="filterDock" aria-label="新聞篩選">
+      <!-- Row 1: 範圍 Tabs + 時間範圍 + 排序 -->
+      <div class="filter-row top-controls">
+        <div class="scope-tabs" role="tablist">
+          <button class="scope-tab active" data-scope="all">🌐 全部新聞 <span class="count-pill" id="cntScopeAll">0</span></button>
+          <button class="scope-tab" data-scope="domestic">🇹🇼 國內新聞 <span class="count-pill" id="cntScopeDomestic">0</span></button>
+          <button class="scope-tab" data-scope="international">✈️ 國外新聞 <span class="count-pill" id="cntScopeIntl">0</span></button>
+          <button class="scope-tab fav-tab" data-scope="favorites">⭐ 最愛國家 <span class="count-pill" id="cntFavCountries">0</span></button>
+        </div>
+
+        <div class="right-controls">
+          <label class="select-wrap" title="新聞時間範圍（最長14天）">
+            <span>📅</span>
+            <select id="daysSelect">
+              <option value="14" selected>14 天內（完整收錄）</option>
+              <option value="1">今日 (24 小時內)</option>
+              <option value="3">近 3 天</option>
+              <option value="7">近 7 天</option>
+            </select>
+          </label>
+          <label class="select-wrap" title="排序方式">
+            <span>⇅</span>
+            <select id="sortSelect">
+              <option value="latest" selected>最新發布優先</option>
+              <option value="trending">重要趨勢優先</option>
+            </select>
+          </label>
+        </div>
+      </div>
+
+      <!-- Row 2: 地區 & 國家篩選（含最愛國家星號） -->
+      <div class="filter-group">
+        <div class="filter-label">
+          <span>🗺️ 地區與國家</span>
+          <small class="hint-text">點擊國家右側 ☆ 可加入「最愛國家」</small>
+        </div>
+        <div class="region-pills" id="regionPills"></div>
+        <div class="country-pills" id="countryPills"></div>
+      </div>
+
+      <!-- Row 3: 國內新聞發布單位篩選 -->
+      <div class="filter-group" id="publisherFilterGroup">
+        <div class="filter-label">
+          <span>🏢 國內新聞發布單位</span>
+          <small class="hint-text">依台灣各大媒體與法條資訊來源篩選</small>
+        </div>
+        <div class="publisher-pills" id="publisherPills"></div>
+      </div>
+
+      <!-- Row 4: 新聞種類分類篩選 -->
+      <div class="filter-group">
+        <div class="filter-label">
+          <span>🏷️ 新聞種類分類</span>
+          <small class="hint-text">政治、股市、法條、生活、科技、社會、國際</small>
+        </div>
+        <div class="category-pills" id="categoryPills"></div>
+      </div>
+
+      <!-- Active filter summary bar -->
+      <div class="active-filters-bar hidden" id="activeFiltersBar">
+        <div class="active-chips" id="activeFilterChips"></div>
+        <button class="btn-text-danger" id="resetFiltersBtn">重設全部篩選</button>
+      </div>
+    </section>
+
+    <!-- SECTION 3: 新聞清單 -->
+    <section class="feed-section" aria-label="新聞列表">
+      <div class="feed-toolbar">
+        <div class="feed-stats" id="feedStats">載入新聞中...</div>
+        <div class="feed-right-info" id="feedRunSummary"></div>
+      </div>
+
+      <div class="articles-grid" id="articlesGrid">
+        <!-- Populated by JS -->
+      </div>
+
+      <div class="empty-state hidden" id="emptyState">
+        <div class="empty-icon">📭</div>
+        <h3 id="emptyTitle">目前篩選條件下沒有符合的新聞</h3>
+        <p id="emptyDesc">請嘗試放寬篩選條件，或點擊上方「立即抓取」更新最新新聞。</p>
+        <button class="btn-primary" id="emptyResetBtn">顯示全部 14 天內新聞</button>
+      </div>
+
+      <div class="pagination" id="paginationBar"></div>
+    </section>
+  </main>
+
+  <!-- SECTION 4: 完整文章閱讀器 Modal (全文 + 圖片) -->
+  <div class="modal-backdrop hidden" id="articleModal" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
+    <div class="modal-sheet">
+      <div class="modal-topbar">
+        <div class="modal-badges" id="modalBadges"></div>
+        <div class="modal-actions">
+          <button class="btn-ghost small" id="modalRescrapeBtn" title="重新向原網站抓取最新全文與圖片">↻ 重新抓取全文</button>
+          <a class="btn-ghost small" id="modalOriginalLink" href="#" target="_blank" rel="noopener noreferrer">原文連結 ↗</a>
+          <button class="modal-close" id="modalCloseBtn" title="關閉 (ESC)">✕</button>
+        </div>
+      </div>
+
+      <div class="modal-body" id="modalBody">
+        <div class="article-loading" id="modalLoading">
+          <div class="spinner"></div>
+          <p>正在抓取完整文章文字與新聞圖片...</p>
+        </div>
+
+        <article class="reader-article hidden" id="readerArticle">
+          <h1 class="reader-title" id="modalTitle"></h1>
+          <div class="reader-meta" id="modalMeta"></div>
+
+          <figure class="reader-hero hidden" id="readerHero">
+            <img id="readerHeroImg" src="" alt="" />
+          </figure>
+
+          <div class="reader-content" id="readerContent"></div>
+
+          <section class="reader-gallery hidden" id="readerGallery">
+            <h4>🖼️ 本篇新聞完整圖片收錄 (<span id="galleryCount">0</span>)</h4>
+            <div class="gallery-grid" id="galleryGrid"></div>
+          </section>
+        </article>
+      </div>
+    </div>
+  </div>
+
+  <!-- Image Lightbox -->
+  <div class="lightbox hidden" id="imageLightbox">
+    <button class="lightbox-close" id="lightboxClose">✕</button>
+    <img id="lightboxImg" src="" alt="" />
+    <p id="lightboxCaption"></p>
+  </div>
+
+  <!-- Toast Container -->
+  <div class="toast-container" id="toastContainer"></div>
+
+  <script src="./app.js"></script>
+</body>
+</html>

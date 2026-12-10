@@ -1,0 +1,55 @@
+name: Update News & Deploy GitHub Pages
+
+on:
+  schedule:
+    # Run automatically every 10 minutes
+    - cron: '*/10 * * * *'
+  push:
+    branches: ['main']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: 'pages'
+  cancel-in-progress: false
+
+jobs:
+  build-and-deploy:
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 24
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Scrape 14-day domestic & international news and build static site
+        env:
+          PREV_STORE_URL: https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}/data/articles-store.json
+          MAX_FULL_SCRAPE: '260'
+        run: npm run build:static
+
+      - name: Setup GitHub Pages
+        uses: actions/configure-pages@v5
+
+      - name: Upload Pages artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: './dist'
+
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4

@@ -1,0 +1,15 @@
+{
+  "name": "news-hub",
+  "version": "1.0.0",
+  "description": "國內外即時新聞抓取與趨勢分析網站（14天新聞、每10分鐘自動更新、全文與圖片抓取）",
+  "main": "src/server.js",
+  "scripts": {
+    "start": "node src/server.js",
+    "build:static": "node scripts/build-static.js"
+  },
+  "dependencies": {
+    "cheerio": "^1.0.0",
+    "express": "^4.21.2",
+    "rss-parser": "^3.13.0"
+  }
+}

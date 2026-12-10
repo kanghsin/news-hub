@@ -1,0 +1,334 @@
+const fs = require('node:fs');
+const path = require('node:path');
+const { DatabaseSync } = require('node:sqlite');
+
+const DATA_DIR = path.join(__dirname, '..', '..', 'data');
+const DB_PATH = path.join(DATA_DIR, 'news.db');
+const RETENTION_DAYS = 14;
+const RETENTION_MS = RETENTION_DAYS * 24 * 60 * 60 * 1000;
+
+fs.mkdirSync(DATA_DIR, { recursive: true });
+
+const db = new DatabaseSync(DB_PATH);
+
+db.exec(`
+  PRAGMA journal_mode = WAL;
+  PRAGMA synchronous = NORMAL;
+
+  CREATE TABLE IF NOT EXISTS articles (
+    id TEXT PRIMARY KEY,
+    url TEXT UNIQUE NOT NULL,
+    title TEXT NOT NULL,
+    summary TEXT DEFAULT '',
+    content_html TEXT DEFAULT '',
+    content_text TEXT DEFAULT '',
+    images_json TEXT DEFAULT '[]',
+    cover_image TEXT DEFAULT '',
+    scope TEXT NOT NULL,
+    country_code TEXT NOT NULL,
+    country_name TEXT NOT NULL,
+    region TEXT NOT NULL,
+    publisher_id TEXT NOT NULL,
+    publisher_name TEXT NOT NULL,
+    category TEXT NOT NULL,
+    category_label TEXT NOT NULL,
+    published_at INTEGER NOT NULL,
+    fetched_at INTEGER NOT NULL,
+    full_scraped INTEGER DEFAULT 0,
+    trend_score REAL DEFAULT 0,
+    keywords_json TEXT DEFAULT '[]'
+  );
+
+  CREATE INDEX IF NOT EXISTS idx_articles_published ON articles(published_at DESC);
+  CREATE INDEX IF NOT EXISTS idx_articles_scope ON articles(scope, published_at DESC);
+  CREATE INDEX IF NOT EXISTS idx_articles_country ON articles(country_code, published_at DESC);
+  CREATE INDEX IF NOT EXISTS idx_articles_category ON articles(category, published_at DESC);
+  CREATE INDEX IF NOT EXISTS idx_articles_publisher ON articles(publisher_id, published_at DESC);
+  CREATE INDEX IF NOT EXISTS idx_articles_trend ON articles(scope, trend_score DESC);
+
+  CREATE TABLE IF NOT EXISTS favorite_countries (
+    country_code TEXT PRIMARY KEY,
+    created_at INTEGER NOT NULL
+  );
+
+  CREATE TABLE IF NOT EXISTS scrape_runs (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    started_at INTEGER NOT NULL,
+    finished_at INTEGER,
+    status TEXT NOT NULL,
+    new_articles INTEGER DEFAULT 0,
+    updated_articles INTEGER DEFAULT 0,
+    pruned_articles INTEGER DEFAULT 0,
+    error_message TEXT DEFAULT ''
+  );
+`);
+
+// Seed default favorite countries if table is completely empty? No — let user choose freely, or start empty with a clear UI prompt.
+
+const stmts = {
+  getArticleById: db.prepare('SELECT * FROM articles WHERE id = ?'),
+  getArticleByUrl: db.prepare('SELECT id, full_scraped, cover_image, content_text FROM articles WHERE url = ?'),
+  insertArticle: db.prepare(`
+    INSERT OR IGNORE INTO articles (
+      id, url, title, summary, content_html, content_text, images_json, cover_image,
+      scope, country_code, country_name, region, publisher_id, publisher_name,
+      category, category_label, published_at, fetched_at, full_scraped, trend_score, keywords_json
+    ) VALUES (
+      @id, @url, @title, @summary, @content_html, @content_text, @images_json, @cover_image,
+      @scope, @country_code, @country_name, @region, @publisher_id, @publisher_name,
+      @category, @category_label, @published_at, @fetched_at, @full_scraped, @trend_score, @keywords_json
+    )
+  `),
+  updateFullContent: db.prepare(`
+    UPDATE articles
+    SET content_html = @content_html,
+        content_text = @content_text,
+        summary = CASE WHEN length(@summary) > length(summary) THEN @summary ELSE summary END,
+        images_json = @images_json,
+        cover_image = CASE WHEN @cover_image != '' THEN @cover_image ELSE cover_image END,
+        full_scraped = @full_scraped,
+        category = @category,
+        category_label = @category_label,
+        keywords_json = @keywords_json
+    WHERE id = @id
+  `),
+  updateTrendScore: db.prepare('UPDATE articles SET trend_score = ?, keywords_json = ? WHERE id = ?'),
+  pruneOldArticles: db.prepare('DELETE FROM articles WHERE published_at < ?'),
+  getFavoriteCountries: db.prepare('SELECT country_code, created_at FROM favorite_countries ORDER BY created_at ASC'),
+  addFavoriteCountry: db.prepare('INSERT OR IGNORE INTO favorite_countries (country_code, created_at) VALUES (?, ?)'),
+  removeFavoriteCountry: db.prepare('DELETE FROM favorite_countries WHERE country_code = ?'),
+  insertRun: db.prepare('INSERT INTO scrape_runs (started_at, status) VALUES (?, ?)'),
+  finishRun: db.prepare(`
+    UPDATE scrape_runs
+    SET finished_at = ?, status = ?, new_articles = ?, updated_articles = ?, pruned_articles = ?, error_message = ?
+    WHERE id = ?
+  `),
+  getLastRuns: db.prepare('SELECT * FROM scrape_runs ORDER BY id DESC LIMIT 10'),
+  getPendingScrape: db.prepare(`
+    SELECT id, url, title, summary, publisher_id, category, scope
+    FROM articles
+    WHERE full_scraped = 0 AND published_at >= ?
+    ORDER BY published_at DESC
+    LIMIT ?
+  `),
+  countAllActive: db.prepare('SELECT COUNT(*) as total FROM articles WHERE published_at >= ?'),
+};
+
+function getCutoffMs(days = RETENTION_DAYS) {
+  return Date.now() - Math.min(days, RETENTION_DAYS) * 24 * 60 * 60 * 1000;
+}
+
+function pruneExpired() {
+  const cutoff = Date.now() - RETENTION_MS;
+  const info = stmts.pruneOldArticles.run(cutoff);
+  return Number(info.changes || 0);
+}
+
+function getFavoriteCountryCodes() {
+  return stmts.getFavoriteCountries.all().map((r) => r.country_code);
+}
+
+function toggleFavoriteCountry(countryCode) {
+  const existing = getFavoriteCountryCodes();
+  if (existing.includes(countryCode)) {
+    stmts.removeFavoriteCountry.run(countryCode);
+    return { favorited: false, favorites: getFavoriteCountryCodes() };
+  }
+  stmts.addFavoriteCountry.run(countryCode, Date.now());
+  return { favorited: true, favorites: getFavoriteCountryCodes() };
+}
+
+function queryArticles(opts = {}) {
+  const {
+    scope = 'all',
+    country = 'all',
+    region = 'all',
+    category = 'all',
+    publisher = 'all',
+    favoritesOnly = false,
+    days = RETENTION_DAYS,
+    q = '',
+    sort = 'latest',
+    page = 1,
+    limit = 24,
+  } = opts;
+
+  const cutoff = getCutoffMs(Number(days) || RETENTION_DAYS);
+  const where = ['published_at >= ?'];
+  const params = [cutoff];
+
+  if (scope === 'domestic' || scope === 'international') {
+    where.push('scope = ?');
+    params.push(scope);
+  }
+
+  if (favoritesOnly) {
+    const favs = getFavoriteCountryCodes();
+    if (favs.length === 0) {
+      return { items: [], total: 0, page, limit, totalPages: 0 };
+    }
+    where.push(`country_code IN (${favs.map(() => '?').join(',')})`);
+    params.push(...favs);
+  } else if (country && country !== 'all') {
+    const codes = String(country).split(',').map((s) => s.trim()).filter(Boolean);
+    if (codes.length === 1) {
+      where.push('country_code = ?');
+      params.push(codes[0]);
+    } else if (codes.length > 1) {
+      where.push(`country_code IN (${codes.map(() => '?').join(',')})`);
+      params.push(...codes);
+    }
+  }
+
+  if (region && region !== 'all') {
+    where.push('region = ?');
+    params.push(region);
+  }
+
+  if (category && category !== 'all') {
+    where.push('category = ?');
+    params.push(category);
+  }
+
+  if (publisher && publisher !== 'all') {
+    where.push('publisher_id = ?');
+    params.push(publisher);
+  }
+
+  if (q && q.trim()) {
+    const like = `%${q.trim()}%`;
+    where.push('(title LIKE ? OR summary LIKE ? OR content_text LIKE ? OR publisher_name LIKE ?)');
+    params.push(like, like, like, like);
+  }
+
+  const whereSql = where.join(' AND ');
+  const orderSql = sort === 'trending'
+    ? 'trend_score DESC, published_at DESC'
+    : 'published_at DESC';
+
+  const safeLimit = Math.min(Math.max(Number(limit) || 24, 1), 100);
+  const safePage = Math.max(Number(page) || 1, 1);
+  const offset = (safePage - 1) * safeLimit;
+
+  const countRow = db.prepare(`SELECT COUNT(*) as cnt FROM articles WHERE ${whereSql}`).get(...params);
+  const total = Number(countRow ? countRow.cnt : 0);
+
+  const rows = db.prepare(`
+    SELECT id, url, title, summary, cover_image, images_json, scope, country_code, country_name,
+           region, publisher_id, publisher_name, category, category_label, published_at,
+           fetched_at, full_scraped, trend_score, length(content_text) as content_length
+    FROM articles
+    WHERE ${whereSql}
+    ORDER BY ${orderSql}
+    LIMIT ? OFFSET ?
+  `).all(...params, safeLimit, offset);
+
+  const items = rows.map((r) => {
+    let imageCount = 0;
+    try {
+      const arr = JSON.parse(r.images_json || '[]');
+      imageCount = Array.isArray(arr) ? arr.length : 0;
+    } catch {
+      imageCount = r.cover_image ? 1 : 0;
+    }
+    return {
+      ...r,
+      image_count: imageCount,
+      images_json: undefined,
+    };
+  });
+
+  return {
+    items,
+    total,
+    page: safePage,
+    limit: safeLimit,
+    totalPages: Math.ceil(total / safeLimit),
+  };
+}
+
+function getFacets(days = RETENTION_DAYS) {
+  const cutoff = getCutoffMs(Number(days) || RETENTION_DAYS);
+
+  const byScope = db.prepare(`
+    SELECT scope, COUNT(*) as count FROM articles WHERE published_at >= ? GROUP BY scope
+  `).all(cutoff);
+
+  const byCountry = db.prepare(`
+    SELECT country_code, country_name, region, scope, COUNT(*) as count
+    FROM articles WHERE published_at >= ?
+    GROUP BY country_code
+    ORDER BY count DESC
+  `).all(cutoff);
+
+  const byCategory = db.prepare(`
+    SELECT category, category_label, COUNT(*) as count
+    FROM articles WHERE published_at >= ?
+    GROUP BY category
+    ORDER BY count DESC
+  `).all(cutoff);
+
+  const byDomesticPublisher = db.prepare(`
+    SELECT publisher_id, publisher_name, COUNT(*) as count
+    FROM articles
+    WHERE published_at >= ? AND scope = 'domestic'
+    GROUP BY publisher_id
+    ORDER BY count DESC
+  `).all(cutoff);
+
+  const byRegion = db.prepare(`
+    SELECT region, COUNT(*) as count
+    FROM articles WHERE published_at >= ?
+    GROUP BY region
+    ORDER BY count DESC
+  `).all(cutoff);
+
+  return {
+    byScope,
+    byCountry,
+    byCategory,
+    byDomesticPublisher,
+    byRegion,
+  };
+}
+
+function getRecentForTrending(scope, hours = 48) {
+  const since = Date.now() - hours * 60 * 60 * 1000;
+  let rows = db.prepare(`
+    SELECT id, url, title, summary, cover_image, images_json, scope, country_code, country_name,
+           region, publisher_id, publisher_name, category, category_label, published_at,
+           full_scraped, trend_score, keywords_json, length(content_text) as content_length
+    FROM articles
+    WHERE scope = ? AND published_at >= ?
+    ORDER BY published_at DESC
+    LIMIT 300
+  `).all(scope, since);
+
+  if (rows.length < 10) {
+    const fallbackSince = Date.now() - 7 * 24 * 60 * 60 * 1000;
+    rows = db.prepare(`
+      SELECT id, url, title, summary, cover_image, images_json, scope, country_code, country_name,
+             region, publisher_id, publisher_name, category, category_label, published_at,
+             full_scraped, trend_score, keywords_json, length(content_text) as content_length
+      FROM articles
+      WHERE scope = ? AND published_at >= ?
+      ORDER BY published_at DESC
+      LIMIT 300
+    `).all(scope, fallbackSince);
+  }
+  return rows;
+}
+
+module.exports = {
+  db,
+  stmts,
+  RETENTION_DAYS,
+  RETENTION_MS,
+  getCutoffMs,
+  pruneExpired,
+  getFavoriteCountryCodes,
+  toggleFavoriteCountry,
+  queryArticles,
+  getFacets,
+  getRecentForTrending,
+};

@@ -1,0 +1,429 @@
+const crypto = require('node:crypto');
+const cheerio = require('cheerio');
+const Parser = require('rss-parser');
+const { FEEDS, COUNTRY_MAP } = require('../config/sources');
+const { stmts, RETENTION_MS, pruneExpired } = require('../db/database');
+const { classifyArticle, extractKeywords } = require('./classifier');
+const { fetchAndExtractArticle, resolveUrl, USER_AGENT } = require('./articleExtractor');
+const { refreshAllTrendScores } = require('./trending');
+
+const SCRAPE_INTERVAL_MS = 10 * 60 * 1000; // Every 10 minutes
+
+const rssParser = new Parser({
+  timeout: 12000,
+  headers: {
+    'User-Agent': USER_AGENT,
+    Accept: 'application/rss+xml, application/xml, text/xml, application/atom+xml, */*',
+  },
+  customFields: {
+    item: [
+      ['media:content', 'mediaContent', { keepArray: true }],
+      ['media:thumbnail', 'mediaThumbnail', { keepArray: true }],
+      ['content:encoded', 'contentEncoded'],
+    ],
+  },
+});
+
+const schedulerState = {
+  isRunning: false,
+  lastRunStartedAt: null,
+  lastRunFinishedAt: null,
+  nextRunAt: null,
+  lastNewCount: 0,
+  lastUpdatedCount: 0,
+  lastPrunedCount: 0,
+  lastError: '',
+  feedStats: {},
+  timer: null,
+};
+
+function makeArticleId(url) {
+  return crypto.createHash('sha256').update(url).digest('hex').slice(0, 24);
+}
+
+function cleanUrl(rawUrl) {
+  if (!rawUrl) return '';
+  try {
+    const u = new URL(rawUrl.trim());
+    // Strip common tracking query params so duplicates collapse cleanly
+    for (const p of ['utm_source', 'utm_medium', 'utm_campaign', 'utm_term', 'utm_content', 'fbclid', 'from']) {
+      u.searchParams.delete(p);
+    }
+    return u.href;
+  } catch {
+    return rawUrl.trim();
+  }
+}
+
+function extractRssImages(item, baseUrl) {
+  const urls = [];
+  const pushUrl = (raw) => {
+    const u = resolveUrl(raw, baseUrl);
+    if (u && !urls.includes(u)) urls.push(u);
+  };
+
+  if (item.enclosure && item.enclosure.url && (!item.enclosure.type || item.enclosure.type.startsWith('image'))) {
+    pushUrl(item.enclosure.url);
+  }
+  if (Array.isArray(item.mediaContent)) {
+    for (const m of item.mediaContent) {
+      if (m && m.$ && m.$.url) pushUrl(m.$.url);
+    }
+  }
+  if (Array.isArray(item.mediaThumbnail)) {
+    for (const m of item.mediaThumbnail) {
+      if (m && m.$ && m.$.url) pushUrl(m.$.url);
+    }
+  }
+  const htmlChunk = item.contentEncoded || item.content || item.summary || '';
+  if (htmlChunk && htmlChunk.includes('<img')) {
+    try {
+      const $ = cheerio.load(htmlChunk);
+      $('img').each((_, el) => {
+        pushUrl($(el).attr('src') || $(el).attr('data-src'));
+      });
+    } catch {
+      // ignore
+    }
+  }
+  return urls.map((url) => ({ url, alt: item.title || '', caption: '' }));
+}
+
+function stripHtmlText(html) {
+  if (!html) return '';
+  try {
+    const $ = cheerio.load(html);
+    $('script, style').remove();
+    return $.text().replace(/\s+/g, ' ').trim();
+  } catch {
+    return String(html).replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
+  }
+}
+
+function parsePublishedMs(item) {
+  const raw = item.isoDate || item.pubDate || item.date;
+  if (raw) {
+    const ms = Date.parse(raw);
+    if (!Number.isNaN(ms)) {
+      // Clamp future timestamps slightly ahead due to timezone quirks
+      const maxAllowed = Date.now() + 15 * 60 * 1000;
+      return Math.min(ms, maxAllowed);
+    }
+  }
+  return Date.now();
+}
+
+async function runPool(items, concurrency, worker) {
+  const results = [];
+  let idx = 0;
+  async function next() {
+    while (idx < items.length) {
+      const current = idx++;
+      results[current] = await worker(items[current], current);
+    }
+  }
+  const workers = Array.from({ length: Math.min(concurrency, items.length) }, () => next());
+  await Promise.all(workers);
+  return results;
+}
+
+async function ingestFeed(feedConfig) {
+  const cutoff = Date.now() - RETENTION_MS;
+  const country = COUNTRY_MAP[feedConfig.countryCode] || COUNTRY_MAP.INTL;
+
+  try {
+    const feed = await rssParser.parseURL(feedConfig.url);
+    const items = (feed.items || []).slice(0, feedConfig.limit || 20);
+    let inserted = 0;
+    const newArticles = [];
+
+    for (const item of items) {
+      const url = cleanUrl(item.link || item.guid);
+      const title = (item.title || '').replace(/\s+/g, ' ').trim();
+      if (!url || !title || !url.startsWith('http')) continue;
+
+      const publishedAt = parsePublishedMs(item);
+      if (publishedAt < cutoff) continue; // Strictly enforce 14-day window
+
+      const existing = stmts.getArticleByUrl.get(url);
+      if (existing) continue;
+
+      const rssSummary = stripHtmlText(item.contentSnippet || item.summary || item.content || '').slice(0, 320);
+      const rssImages = extractRssImages(item, url);
+      const coverImage = rssImages[0] ? rssImages[0].url : '';
+
+      const { category, categoryLabel } = classifyArticle({
+        title,
+        summary: rssSummary,
+        contentText: '',
+        defaultCategory: feedConfig.defaultCategory,
+        scope: feedConfig.scope,
+      });
+
+      const keywords = extractKeywords(title, rssSummary);
+      const id = makeArticleId(url);
+
+      const info = stmts.insertArticle.run({
+        id,
+        url,
+        title,
+        summary: rssSummary,
+        content_html: rssSummary ? `<p>${rssSummary}</p>` : '',
+        content_text: rssSummary,
+        images_json: JSON.stringify(rssImages),
+        cover_image: coverImage,
+        scope: feedConfig.scope,
+        country_code: country.code,
+        country_name: country.name,
+        region: country.region,
+        publisher_id: feedConfig.publisherId,
+        publisher_name: feedConfig.publisherName,
+        category,
+        category_label: categoryLabel,
+        published_at: publishedAt,
+        fetched_at: Date.now(),
+        full_scraped: 0,
+        trend_score: 0,
+        keywords_json: JSON.stringify(keywords),
+      });
+
+      if (info.changes > 0) {
+        inserted++;
+        newArticles.push({
+          id,
+          url,
+          title,
+          summary: rssSummary,
+          publisher_id: feedConfig.publisherId,
+          category,
+          scope: feedConfig.scope,
+        });
+      }
+    }
+
+    schedulerState.feedStats[feedConfig.id] = {
+      ok: true,
+      inserted,
+      totalInFeed: items.length,
+      checkedAt: Date.now(),
+    };
+    return newArticles;
+  } catch (err) {
+    schedulerState.feedStats[feedConfig.id] = {
+      ok: false,
+      error: err.message || 'Feed error',
+      checkedAt: Date.now(),
+    };
+    return [];
+  }
+}
+
+async function scrapeFullArticleRecord(record) {
+  const extracted = await fetchAndExtractArticle(record.url, record.publisher_id);
+  const existingRow = stmts.getArticleById.get(record.id);
+  if (!existingRow) return false;
+
+  let existingImages = [];
+  try {
+    existingImages = JSON.parse(existingRow.images_json || '[]');
+  } catch {
+    existingImages = [];
+  }
+
+  if (extracted && extracted.success) {
+    // Merge extracted images with any RSS images, deduplicating by URL
+    const mergedMap = new Map();
+    for (const img of [...(extracted.images || []), ...existingImages]) {
+      if (img && img.url && !mergedMap.has(img.url)) {
+        mergedMap.set(img.url, img);
+      }
+    }
+    const mergedImages = [...mergedMap.values()].slice(0, 15);
+    const bestCover = extracted.coverImage || existingRow.cover_image || (mergedImages[0]?.url || '');
+
+    const { category, categoryLabel } = classifyArticle({
+      title: existingRow.title,
+      summary: extracted.summary || existingRow.summary,
+      contentText: extracted.contentText,
+      defaultCategory: existingRow.category,
+      scope: existingRow.scope,
+    });
+    const keywords = extractKeywords(existingRow.title, `${extracted.summary} ${extracted.contentText.slice(0, 300)}`);
+
+    stmts.updateFullContent.run({
+      id: record.id,
+      content_html: extracted.contentHtml,
+      content_text: extracted.contentText,
+      summary: extracted.summary || existingRow.summary,
+      images_json: JSON.stringify(mergedImages),
+      cover_image: bestCover,
+      full_scraped: 1,
+      category,
+      category_label: categoryLabel,
+      keywords_json: JSON.stringify(keywords),
+    });
+    return true;
+  }
+
+  // Even if full body extraction couldn't get long text, save any og:image discovered and mark attempted (-1 -> retry on demand)
+  const fallbackImages = [...(extracted?.images || []), ...existingImages];
+  const dedup = [];
+  const seen = new Set();
+  for (const img of fallbackImages) {
+    if (img && img.url && !seen.has(img.url)) {
+      seen.add(img.url);
+      dedup.push(img);
+    }
+  }
+  const bestCover = extracted?.coverImage || existingRow.cover_image || (dedup[0]?.url || '');
+  stmts.updateFullContent.run({
+    id: record.id,
+    content_html: extracted?.contentHtml || existingRow.content_html,
+    content_text: extracted?.contentText || existingRow.content_text,
+    summary: extracted?.summary || existingRow.summary,
+    images_json: JSON.stringify(dedup.slice(0, 10)),
+    cover_image: bestCover,
+    full_scraped: extracted?.contentText?.length > 40 ? 1 : -1,
+    category: existingRow.category,
+    category_label: existingRow.category_label,
+    keywords_json: existingRow.keywords_json,
+  });
+  return false;
+}
+
+async function runScrapeCycle(reason = 'scheduled', options = {}) {
+  if (schedulerState.isRunning) {
+    return { skipped: true, message: 'Scrape already in progress' };
+  }
+
+  const maxFullScrape = Number(options.maxFullScrape) || 90;
+  const concurrency = Number(options.concurrency) || 10;
+
+  schedulerState.isRunning = true;
+  schedulerState.lastRunStartedAt = Date.now();
+  schedulerState.lastError = '';
+
+  const runRow = stmts.insertRun.run(schedulerState.lastRunStartedAt, 'running');
+  const runId = Number(runRow.lastInsertRowid);
+
+  console.log(`[Scraper] Starting news fetch cycle (${reason}) across ${FEEDS.length} feeds...`);
+
+  try {
+    // 1. Prune articles older than 14 days
+    const pruned = pruneExpired();
+
+    // 2. Fetch all RSS feeds in parallel (concurrency 10)
+    const perFeedNew = await runPool(FEEDS, 10, (feed) => ingestFeed(feed));
+    const newlyInserted = perFeedNew.flat();
+
+    // 3. Refresh trending scores immediately after RSS ingestion so UI updates quickly
+    refreshAllTrendScores();
+
+    // 4. Scrape full article text & images for newly added + pending articles
+    const cutoff = Date.now() - RETENTION_MS;
+    const pending = stmts.getPendingScrape.all(cutoff, maxFullScrape);
+    const scrapeTargetsMap = new Map();
+    for (const a of [...newlyInserted, ...pending]) {
+      if (!scrapeTargetsMap.has(a.id)) scrapeTargetsMap.set(a.id, a);
+      if (scrapeTargetsMap.size >= maxFullScrape) break;
+    }
+    const scrapeTargets = [...scrapeTargetsMap.values()];
+
+    let fullUpdated = 0;
+    const scrapeResults = await runPool(scrapeTargets, concurrency, (rec) => scrapeFullArticleRecord(rec));
+    fullUpdated = scrapeResults.filter(Boolean).length;
+
+    // 5. Recompute trending scores with enriched full text, categories & cover images
+    refreshAllTrendScores();
+
+    schedulerState.lastRunFinishedAt = Date.now();
+    schedulerState.lastNewCount = newlyInserted.length;
+    schedulerState.lastUpdatedCount = fullUpdated;
+    schedulerState.lastPrunedCount = pruned;
+    schedulerState.nextRunAt = Date.now() + SCRAPE_INTERVAL_MS;
+
+    stmts.finishRun.run(
+      schedulerState.lastRunFinishedAt,
+      'success',
+      newlyInserted.length,
+      fullUpdated,
+      pruned,
+      '',
+      runId
+    );
+
+    const elapsed = ((schedulerState.lastRunFinishedAt - schedulerState.lastRunStartedAt) / 1000).toFixed(1);
+    console.log(
+      `[Scraper] Finished in ${elapsed}s — new: ${newlyInserted.length}, full-scraped: ${fullUpdated}/${scrapeTargets.length}, pruned(>14d): ${pruned}`
+    );
+
+    return {
+      ok: true,
+      newArticles: newlyInserted.length,
+      fullScraped: fullUpdated,
+      pruned,
+    };
+  } catch (err) {
+    schedulerState.lastRunFinishedAt = Date.now();
+    schedulerState.lastError = err.message || String(err);
+    schedulerState.nextRunAt = Date.now() + SCRAPE_INTERVAL_MS;
+    stmts.finishRun.run(
+      schedulerState.lastRunFinishedAt,
+      'error',
+      0,
+      0,
+      0,
+      schedulerState.lastError,
+      runId
+    );
+    console.error('[Scraper] Cycle failed:', err);
+    return { ok: false, error: schedulerState.lastError };
+  } finally {
+    schedulerState.isRunning = false;
+  }
+}
+
+function startScheduler() {
+  if (schedulerState.timer) return;
+  schedulerState.nextRunAt = Date.now() + SCRAPE_INTERVAL_MS;
+
+  // Kick off initial scrape immediately in background
+  runScrapeCycle('startup').catch((e) => console.error('[Scraper] Startup error:', e));
+
+  // Schedule automatic fetch every 10 minutes
+  schedulerState.timer = setInterval(() => {
+    runScrapeCycle('interval-10m').catch((e) => console.error('[Scraper] Interval error:', e));
+  }, SCRAPE_INTERVAL_MS);
+}
+
+function getSchedulerStatus() {
+  const cutoff = Date.now() - RETENTION_MS;
+  const totalRow = stmts.countAllActive.get(cutoff);
+  const runs = stmts.getLastRuns.all();
+  const workingFeeds = Object.values(schedulerState.feedStats).filter((s) => s.ok).length;
+
+  return {
+    isRunning: schedulerState.isRunning,
+    intervalMinutes: 10,
+    retentionDays: 14,
+    lastRunStartedAt: schedulerState.lastRunStartedAt,
+    lastRunFinishedAt: schedulerState.lastRunFinishedAt,
+    nextRunAt: schedulerState.nextRunAt,
+    lastNewCount: schedulerState.lastNewCount,
+    lastUpdatedCount: schedulerState.lastUpdatedCount,
+    lastPrunedCount: schedulerState.lastPrunedCount,
+    lastError: schedulerState.lastError,
+    totalActiveArticles: Number(totalRow ? totalRow.total : 0),
+    totalFeeds: FEEDS.length,
+    workingFeeds,
+    recentRuns: runs.slice(0, 5),
+  };
+}
+
+module.exports = {
+  SCRAPE_INTERVAL_MS,
+  runScrapeCycle,
+  scrapeFullArticleRecord,
+  startScheduler,
+  getSchedulerStatus,
+};

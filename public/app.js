@@ -1,0 +1,1152 @@
+(() => {
+  const IS_STATIC = Boolean(
+    window.__NEWS_HUB_STATIC__ ||
+      window.location.hostname.endsWith('github.io') ||
+      window.location.protocol === 'file:'
+  );
+
+  const FAV_STORAGE_KEY = 'news_hub_fav_countries';
+
+  const state = {
+    scope: 'all', // 'all' | 'domestic' | 'international' | 'favorites'
+    region: 'all',
+    country: 'all',
+    publisher: 'all',
+    category: 'all',
+    days: 14,
+    sort: 'latest',
+    q: '',
+    page: 1,
+    limit: 24,
+    meta: null,
+    status: null,
+    staticArticles: [],
+    lastKnownFinishAt: null,
+    currentModalArticleId: null,
+  };
+
+  const els = {
+    brandHome: document.getElementById('brandHome'),
+    searchInput: document.getElementById('searchInput'),
+    clearSearchBtn: document.getElementById('clearSearchBtn'),
+    syncDot: document.getElementById('syncDot'),
+    syncStatusLabel: document.getElementById('syncStatusLabel'),
+    syncCountdown: document.getElementById('syncCountdown'),
+    manualScrapeBtn: document.getElementById('manualScrapeBtn'),
+    themeToggleBtn: document.getElementById('themeToggleBtn'),
+
+    domesticHotTopics: document.getElementById('domesticHotTopics'),
+    domesticTrendingList: document.getElementById('domesticTrendingList'),
+    intlHotTopics: document.getElementById('intlHotTopics'),
+    intlTrendingList: document.getElementById('intlTrendingList'),
+    trendingUpdatedText: document.getElementById('trendingUpdatedText'),
+
+    cntScopeAll: document.getElementById('cntScopeAll'),
+    cntScopeDomestic: document.getElementById('cntScopeDomestic'),
+    cntScopeIntl: document.getElementById('cntScopeIntl'),
+    cntFavCountries: document.getElementById('cntFavCountries'),
+
+    daysSelect: document.getElementById('daysSelect'),
+    sortSelect: document.getElementById('sortSelect'),
+    regionPills: document.getElementById('regionPills'),
+    countryPills: document.getElementById('countryPills'),
+    publisherFilterGroup: document.getElementById('publisherFilterGroup'),
+    publisherPills: document.getElementById('publisherPills'),
+    categoryPills: document.getElementById('categoryPills'),
+    activeFiltersBar: document.getElementById('activeFiltersBar'),
+    activeFilterChips: document.getElementById('activeFilterChips'),
+    resetFiltersBtn: document.getElementById('resetFiltersBtn'),
+
+    feedStats: document.getElementById('feedStats'),
+    feedRunSummary: document.getElementById('feedRunSummary'),
+    articlesGrid: document.getElementById('articlesGrid'),
+    emptyState: document.getElementById('emptyState'),
+    emptyTitle: document.getElementById('emptyTitle'),
+    emptyDesc: document.getElementById('emptyDesc'),
+    emptyResetBtn: document.getElementById('emptyResetBtn'),
+    paginationBar: document.getElementById('paginationBar'),
+
+    articleModal: document.getElementById('articleModal'),
+    modalBadges: document.getElementById('modalBadges'),
+    modalRescrapeBtn: document.getElementById('modalRescrapeBtn'),
+    modalOriginalLink: document.getElementById('modalOriginalLink'),
+    modalCloseBtn: document.getElementById('modalCloseBtn'),
+    modalLoading: document.getElementById('modalLoading'),
+    readerArticle: document.getElementById('readerArticle'),
+    modalTitle: document.getElementById('modalTitle'),
+    modalMeta: document.getElementById('modalMeta'),
+    readerHero: document.getElementById('readerHero'),
+    readerHeroImg: document.getElementById('readerHeroImg'),
+    readerContent: document.getElementById('readerContent'),
+    readerGallery: document.getElementById('readerGallery'),
+    galleryCount: document.getElementById('galleryCount'),
+    galleryGrid: document.getElementById('galleryGrid'),
+
+    imageLightbox: document.getElementById('imageLightbox'),
+    lightboxImg: document.getElementById('lightboxImg'),
+    lightboxCaption: document.getElementById('lightboxCaption'),
+    lightboxClose: document.getElementById('lightboxClose'),
+    toastContainer: document.getElementById('toastContainer'),
+  };
+
+  function esc(str) {
+    return String(str || '')
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;');
+  }
+
+  function imgSrc(url) {
+    if (!url) return '';
+    if (IS_STATIC) return url;
+    return `/api/image-proxy?url=${encodeURIComponent(url)}`;
+  }
+
+  function formatRelativeTime(ms) {
+    if (!ms) return '';
+    const diff = Date.now() - ms;
+    const mins = Math.floor(diff / 60000);
+    if (mins < 1) return '剛剛';
+    if (mins < 60) return `${mins} 分鐘前`;
+    const hours = Math.floor(mins / 60);
+    if (hours < 24) return `${hours} 小時前`;
+    const days = Math.floor(hours / 24);
+    if (days <= 14) return `${days} 天前`;
+    return new Date(ms).toLocaleDateString('zh-TW');
+  }
+
+  function formatFullDate(ms) {
+    if (!ms) return '';
+    return new Date(ms).toLocaleString('zh-TW', {
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+      hour: '2-digit',
+      minute: '2-digit',
+    });
+  }
+
+  function showToast(msg) {
+    const t = document.createElement('div');
+    t.className = 'toast';
+    t.textContent = msg;
+    els.toastContainer.appendChild(t);
+    setTimeout(() => t.remove(), 3200);
+  }
+
+  function getCountryInfo(code) {
+    const list = state.meta?.countries || [];
+    return list.find((c) => c.code === code) || { code, name: code, flag: '🌐', region: '全球' };
+  }
+
+  function getLocalFavorites() {
+    try {
+      const parsed = JSON.parse(localStorage.getItem(FAV_STORAGE_KEY) || '[]');
+      return Array.isArray(parsed) ? parsed : [];
+    } catch {
+      return [];
+    }
+  }
+
+  function setLocalFavorites(list) {
+    try {
+      localStorage.setItem(FAV_STORAGE_KEY, JSON.stringify(list));
+    } catch {
+      // ignore
+    }
+  }
+
+  // ==================== THEME ====================
+  function initTheme() {
+    const saved = localStorage.getItem('news_hub_theme') || 'light';
+    document.documentElement.setAttribute('data-theme', saved);
+    els.themeToggleBtn.textContent = saved === 'dark' ? '☀️' : '🌙';
+  }
+
+  els.themeToggleBtn.addEventListener('click', () => {
+    const curr = document.documentElement.getAttribute('data-theme') || 'light';
+    const next = curr === 'dark' ? 'light' : 'dark';
+    document.documentElement.setAttribute('data-theme', next);
+    localStorage.setItem('news_hub_theme', next);
+    els.themeToggleBtn.textContent = next === 'dark' ? '☀️' : '🌙';
+  });
+
+  // ==================== STATIC CLIENT-SIDE COMPUTATION ====================
+  function computeStaticFacets(articles, days) {
+    const cutoff = Date.now() - Math.min(days, 14) * 24 * 60 * 60 * 1000;
+    const active = articles.filter((a) => a.published_at >= cutoff);
+
+    const scopeMap = new Map();
+    const countryMap = new Map();
+    const catMap = new Map();
+    const pubMap = new Map();
+    const regMap = new Map();
+
+    for (const a of active) {
+      scopeMap.set(a.scope, (scopeMap.get(a.scope) || 0) + 1);
+      countryMap.set(a.country_code, (countryMap.get(a.country_code) || 0) + 1);
+      catMap.set(a.category, (catMap.get(a.category) || 0) + 1);
+      regMap.set(a.region, (regMap.get(a.region) || 0) + 1);
+      if (a.scope === 'domestic') {
+        pubMap.set(a.publisher_id, (pubMap.get(a.publisher_id) || 0) + 1);
+      }
+    }
+
+    return {
+      byScope: [...scopeMap.entries()].map(([scope, count]) => ({ scope, count })),
+      byCountry: [...countryMap.entries()].map(([country_code, count]) => ({ country_code, count })),
+      byCategory: [...catMap.entries()].map(([category, count]) => ({ category, count })),
+      byDomesticPublisher: [...pubMap.entries()].map(([publisher_id, count]) => ({ publisher_id, count })),
+      byRegion: [...regMap.entries()].map(([region, count]) => ({ region, count })),
+    };
+  }
+
+  function queryStaticArticles() {
+    const cutoff = Date.now() - Math.min(state.days, 14) * 24 * 60 * 60 * 1000;
+    const favSet = new Set(state.meta?.favoriteCountries || []);
+    const qLower = state.q.trim().toLowerCase();
+
+    let filtered = state.staticArticles.filter((a) => {
+      if (a.published_at < cutoff) return false;
+      if (state.scope === 'favorites') {
+        if (!favSet.has(a.country_code)) return false;
+      } else if (state.scope !== 'all' && a.scope !== state.scope) {
+        return false;
+      }
+      if (state.country !== 'all' && a.country_code !== state.country) return false;
+      if (state.region !== 'all' && a.region !== state.region) return false;
+      if (state.category !== 'all' && a.category !== state.category) return false;
+      if (state.publisher !== 'all' && a.publisher_id !== state.publisher) return false;
+      if (qLower) {
+        const hay = `${a.title} ${a.summary || ''} ${a.publisher_name || ''} ${a.country_name || ''}`.toLowerCase();
+        if (!hay.includes(qLower)) return false;
+      }
+      return true;
+    });
+
+    if (state.sort === 'trending') {
+      filtered.sort((a, b) => (b.trend_score || 0) - (a.trend_score || 0) || b.published_at - a.published_at);
+    } else {
+      filtered.sort((a, b) => b.published_at - a.published_at);
+    }
+
+    const total = filtered.length;
+    const totalPages = Math.ceil(total / state.limit);
+    const offset = (state.page - 1) * state.limit;
+    const items = filtered.slice(offset, offset + state.limit);
+
+    return { items, total, page: state.page, limit: state.limit, totalPages };
+  }
+
+  // ==================== API / DATA FETCHERS ====================
+  async function fetchMeta(bustCache = false) {
+    if (IS_STATIC) {
+      const qs = bustCache ? `?t=${Date.now()}` : '';
+      const [metaRes, artRes] = await Promise.all([
+        fetch(`./data/meta.json${qs}`),
+        fetch(`./data/articles.json${qs}`),
+      ]);
+      if (!metaRes.ok || !artRes.ok) return;
+      const meta = await metaRes.json();
+      const articles = await artRes.json();
+      state.staticArticles = Array.isArray(articles) ? articles : [];
+      meta.favoriteCountries = getLocalFavorites();
+      meta.facets = computeStaticFacets(state.staticArticles, state.days);
+      state.meta = meta;
+      state.status = meta.status;
+      if (state.status?.lastRunFinishedAt) {
+        state.lastKnownFinishAt = state.status.lastRunFinishedAt;
+      }
+      renderFilters();
+      renderStatus();
+      return;
+    }
+
+    const res = await fetch(`/api/meta?days=${state.days}`);
+    if (!res.ok) return;
+    state.meta = await res.json();
+    state.status = state.meta.status;
+    if (state.status?.lastRunFinishedAt) {
+      state.lastKnownFinishAt = state.status.lastRunFinishedAt;
+    }
+    renderFilters();
+    renderStatus();
+  }
+
+  async function fetchTrending(bustCache = false) {
+    const url = IS_STATIC
+      ? `./data/trending.json${bustCache ? `?t=${Date.now()}` : ''}`
+      : '/api/trending';
+    const res = await fetch(url);
+    if (!res.ok) return;
+    const data = await res.json();
+    renderTrendingPanel('domestic', data.domestic, els.domesticHotTopics, els.domesticTrendingList);
+    renderTrendingPanel('international', data.international, els.intlHotTopics, els.intlTrendingList);
+    if (data.updatedAt) {
+      els.trendingUpdatedText.textContent = `跨媒體重要話題分析 · 更新於 ${new Date(data.updatedAt).toLocaleTimeString('zh-TW', { hour: '2-digit', minute: '2-digit' })}`;
+    }
+  }
+
+  async function fetchArticles() {
+    if (IS_STATIC) {
+      const data = queryStaticArticles();
+      renderArticles(data);
+      renderActiveFilterChips();
+      return;
+    }
+
+    const params = new URLSearchParams();
+    if (state.scope === 'favorites') {
+      params.set('favoritesOnly', '1');
+    } else if (state.scope !== 'all') {
+      params.set('scope', state.scope);
+    }
+    if (state.country !== 'all') params.set('country', state.country);
+    if (state.region !== 'all') params.set('region', state.region);
+    if (state.category !== 'all') params.set('category', state.category);
+    if (state.publisher !== 'all') params.set('publisher', state.publisher);
+    if (state.q.trim()) params.set('q', state.q.trim());
+    params.set('days', String(state.days));
+    params.set('sort', state.sort);
+    params.set('page', String(state.page));
+    params.set('limit', String(state.limit));
+
+    const res = await fetch(`/api/articles?${params.toString()}`);
+    if (!res.ok) return;
+    const data = await res.json();
+    renderArticles(data);
+    renderActiveFilterChips();
+  }
+
+  async function pollStatus() {
+    try {
+      if (IS_STATIC) {
+        const res = await fetch(`./data/meta.json?t=${Date.now()}`);
+        if (!res.ok) return;
+        const freshMeta = await res.json();
+        const st = freshMeta.status;
+        if (st?.lastRunFinishedAt && st.lastRunFinishedAt !== state.lastKnownFinishAt) {
+          state.lastKnownFinishAt = st.lastRunFinishedAt;
+          showToast('偵測到最新新聞排程更新，已自動同步畫面！');
+          await Promise.all([fetchMeta(true), fetchTrending(true)]);
+          fetchArticles();
+        }
+        return;
+      }
+
+      const res = await fetch('/api/status');
+      if (!res.ok) return;
+      const st = await res.json();
+      const prevRunning = state.status?.isRunning;
+      state.status = st;
+      renderStatus();
+
+      if (
+        st.lastRunFinishedAt &&
+        st.lastRunFinishedAt !== state.lastKnownFinishAt &&
+        !st.isRunning
+      ) {
+        state.lastKnownFinishAt = st.lastRunFinishedAt;
+        if (prevRunning || st.lastNewCount > 0 || st.lastUpdatedCount > 0) {
+          showToast(`已完成最新新聞抓取：新增 ${st.lastNewCount} 篇、更新全文 ${st.lastUpdatedCount} 篇`);
+        }
+        await Promise.all([fetchMeta(), fetchTrending(), fetchArticles()]);
+      }
+    } catch {
+      // ignore transient poll errors
+    }
+  }
+
+  // ==================== RENDER STATUS & COUNTDOWN ====================
+  function renderStatus() {
+    const st = state.status;
+    if (!st) return;
+
+    if (IS_STATIC) {
+      els.syncDot.classList.remove('running');
+      els.syncStatusLabel.textContent = 'GitHub 每 10 分鐘自動抓取';
+      els.manualScrapeBtn.disabled = false;
+      els.manualScrapeBtn.innerHTML = '<span class="btn-icon">↻</span> 同步最新';
+      els.modalRescrapeBtn.classList.add('hidden');
+    } else if (st.isRunning) {
+      els.syncDot.classList.add('running');
+      els.syncStatusLabel.textContent = '正在抓取最新新聞...';
+      els.manualScrapeBtn.disabled = true;
+      els.manualScrapeBtn.innerHTML = '<span class="btn-icon">⟳</span> 抓取中...';
+    } else {
+      els.syncDot.classList.remove('running');
+      els.syncStatusLabel.textContent = `每 ${st.intervalMinutes} 分鐘自動更新`;
+      els.manualScrapeBtn.disabled = false;
+      els.manualScrapeBtn.innerHTML = '<span class="btn-icon">↻</span> 立即抓取';
+    }
+
+    const lastTime = st.lastRunFinishedAt
+      ? new Date(st.lastRunFinishedAt).toLocaleString('zh-TW', {
+          month: '2-digit',
+          day: '2-digit',
+          hour: '2-digit',
+          minute: '2-digit',
+        })
+      : '首次抓取中';
+
+    els.feedRunSummary.textContent =
+      `14天收錄 ${st.totalActiveArticles || 0} 篇 · 來源 ${st.workingFeeds || 0}/${st.totalFeeds || 0} · 更新於 ${lastTime}`;
+
+    updateCountdownText();
+  }
+
+  function updateCountdownText() {
+    const st = state.status;
+    if (!st) return;
+    if (!IS_STATIC && st.isRunning) {
+      els.syncCountdown.textContent = '同步國內外新聞與全文圖片...';
+      return;
+    }
+    if (!st.nextRunAt) {
+      els.syncCountdown.textContent = '每 10 分鐘自動排程';
+      return;
+    }
+    const remainingSec = Math.max(0, Math.floor((st.nextRunAt - Date.now()) / 1000));
+    if (IS_STATIC && remainingSec === 0) {
+      els.syncCountdown.textContent = '排程更新進行中...';
+      return;
+    }
+    const m = String(Math.floor(remainingSec / 60)).padStart(2, '0');
+    const s = String(remainingSec % 60).padStart(2, '0');
+    els.syncCountdown.textContent = `預計下次更新 ${m}:${s}`;
+  }
+
+  // ==================== RENDER TRENDING ====================
+  function renderTrendingPanel(scope, panelData, topicsEl, listEl) {
+    const hotTopics = panelData?.hotTopics || [];
+    const articles = panelData?.articles || [];
+
+    if (!hotTopics.length) {
+      topicsEl.innerHTML = '<span class="topic-placeholder">正在彙整熱門話題標籤...</span>';
+    } else {
+      topicsEl.innerHTML = hotTopics
+        .slice(0, 7)
+        .map(
+          (t) => `
+          <button class="topic-chip" data-topic="${esc(t.keyword)}" data-scope="${scope}" title="點擊篩選「${esc(t.keyword)}」相關新聞">
+            <span>#${esc(t.keyword)}</span>
+            <span class="topic-cnt">${t.articleCount}篇</span>
+          </button>`
+        )
+        .join('');
+    }
+
+    if (!articles.length) {
+      listEl.innerHTML =
+        '<div class="topic-placeholder" style="padding:18px 8px;">正在抓取最新新聞，稍後將顯示今日重要趨勢...</div>';
+      return;
+    }
+
+    const [lead, ...rest] = articles;
+    const leadCountry = getCountryInfo(lead.country_code);
+    const leadHasImg = Boolean(lead.cover_image);
+
+    const leadHtml = `
+      <div class="trend-lead ${leadHasImg ? '' : 'no-img'}" data-article-id="${esc(lead.id)}">
+        ${
+          leadHasImg
+            ? `<img class="trend-lead-img" src="${imgSrc(lead.cover_image)}" referrerpolicy="no-referrer" alt="${esc(lead.title)}" loading="lazy" onerror="this.closest('.trend-lead').classList.add('no-img'); this.remove();" />`
+            : ''
+        }
+        <div class="trend-lead-body">
+          <div>
+            <div class="trend-meta" style="margin-top:0; margin-bottom:4px;">
+              <span class="heat-tag">TOP 1 重要話題</span>
+              <span>${leadCountry.flag} ${esc(lead.publisher_name)}</span>
+              <span>· ${esc(lead.category_label)}</span>
+            </div>
+            <div class="trend-lead-title">${esc(lead.title)}</div>
+          </div>
+          <div class="trend-lead-summary">${esc(lead.summary || '')}</div>
+          <div class="trend-meta">
+            <span>🕒 ${formatRelativeTime(lead.published_at)}</span>
+            ${lead.cross_publisher_count >= 2 ? `<span>🔥 ${lead.cross_publisher_count} 家媒體關注</span>` : ''}
+          </div>
+        </div>
+      </div>
+    `;
+
+    const rowsHtml = rest
+      .slice(0, 5)
+      .map((item, idx) => {
+        const c = getCountryInfo(item.country_code);
+        return `
+          <div class="trend-row" data-article-id="${esc(item.id)}">
+            <span class="trend-rank ${idx < 2 ? 'top' : ''}">${idx + 2}</span>
+            <div class="trend-row-content">
+              <div class="trend-row-title">${esc(item.title)}</div>
+              <div class="trend-meta">
+                <span>${c.flag} ${esc(item.publisher_name)}</span>
+                <span>· ${esc(item.category_label)}</span>
+                <span>· ${formatRelativeTime(item.published_at)}</span>
+                ${item.trend_topic ? `<span class="heat-tag">#${esc(item.trend_topic)}</span>` : ''}
+              </div>
+            </div>
+          </div>
+        `;
+      })
+      .join('');
+
+    listEl.innerHTML = `${leadHtml}<div class="trend-row-list">${rowsHtml}</div>`;
+  }
+
+  // ==================== RENDER FILTERS ====================
+  function renderFilters() {
+    if (!state.meta) return;
+    const { categories, countries, domesticPublishers, favoriteCountries, facets } = state.meta;
+
+    const scopeMap = Object.fromEntries((facets.byScope || []).map((r) => [r.scope, Number(r.count)]));
+    const domCount = scopeMap.domestic || 0;
+    const intlCount = scopeMap.international || 0;
+    els.cntScopeAll.textContent = domCount + intlCount;
+    els.cntScopeDomestic.textContent = domCount;
+    els.cntScopeIntl.textContent = intlCount;
+    els.cntFavCountries.textContent = (favoriteCountries || []).length;
+
+    document.querySelectorAll('.scope-tab').forEach((btn) => {
+      btn.classList.toggle('active', btn.dataset.scope === state.scope);
+    });
+
+    const regionCounts = Object.fromEntries((facets.byRegion || []).map((r) => [r.region, Number(r.count)]));
+    const regions = ['all', '台灣', '亞洲', '北美', '歐洲', '大洋洲', '全球'];
+    els.regionPills.innerHTML = regions
+      .map((reg) => {
+        const label = reg === 'all' ? '全部地區' : reg;
+        const cnt = reg === 'all' ? domCount + intlCount : regionCounts[reg] || 0;
+        return `
+          <button class="pill ${state.region === reg ? 'active' : ''}" data-region="${esc(reg)}">
+            <span>${esc(label)}</span>
+            <span class="pill-count">${cnt}</span>
+          </button>`;
+      })
+      .join('');
+
+    const countryCounts = Object.fromEntries(
+      (facets.byCountry || []).map((r) => [r.country_code, Number(r.count)])
+    );
+    const favSet = new Set(favoriteCountries || []);
+
+    const visibleCountries = countries
+      .filter((c) => {
+        if (state.scope === 'domestic' && c.scope !== 'domestic') return false;
+        if (state.scope === 'international' && c.scope !== 'international') return false;
+        if (state.region !== 'all' && c.region !== state.region) return false;
+        return true;
+      })
+      .sort((a, b) => {
+        const fa = favSet.has(a.code) ? 1 : 0;
+        const fb = favSet.has(b.code) ? 1 : 0;
+        if (fa !== fb) return fb - fa;
+        return (countryCounts[b.code] || 0) - (countryCounts[a.code] || 0);
+      });
+
+    const allCountryBtn = `
+      <button class="pill ${state.country === 'all' ? 'active' : ''}" data-country="all">
+        <span>全部國家</span>
+      </button>`;
+
+    const countryChips = visibleCountries
+      .map((c) => {
+        const isFav = favSet.has(c.code);
+        const isActive = state.country === c.code;
+        const cnt = countryCounts[c.code] || 0;
+        return `
+          <div class="country-chip ${isFav ? 'is-favorite' : ''} ${isActive ? 'active' : ''}">
+            <button class="country-chip-main" data-country="${esc(c.code)}" title="篩選 ${esc(c.name)} 新聞">
+              <span>${c.flag}</span>
+              <span>${esc(c.name)}</span>
+              <span class="pill-count">${cnt}</span>
+            </button>
+            <button
+              class="country-star-btn ${isFav ? 'starred' : ''}"
+              data-fav-toggle="${esc(c.code)}"
+              title="${isFav ? '從最愛國家移除' : '加入最愛國家'}"
+              aria-label="${isFav ? '從最愛國家移除' : '加入最愛國家'}"
+            >${isFav ? '★' : '☆'}</button>
+          </div>`;
+      })
+      .join('');
+
+    els.countryPills.innerHTML = allCountryBtn + countryChips;
+
+    const showDomesticPubs =
+      state.scope === 'all' || state.scope === 'domestic' || state.country === 'TW';
+    els.publisherFilterGroup.classList.toggle('hidden', !showDomesticPubs);
+
+    const pubCounts = Object.fromEntries(
+      (facets.byDomesticPublisher || []).map((r) => [r.publisher_id, Number(r.count)])
+    );
+    els.publisherPills.innerHTML =
+      `<button class="pill ${state.publisher === 'all' ? 'active' : ''}" data-publisher="all">全部國內單位 <span class="pill-count">${domCount}</span></button>` +
+      domesticPublishers
+        .map((p) => {
+          const cnt = pubCounts[p.id] || 0;
+          return `
+            <button class="pill ${state.publisher === p.id ? 'active' : ''}" data-publisher="${esc(p.id)}">
+              <span class="pub-dot" style="background:${p.color}"></span>
+              <span>${esc(p.name)}</span>
+              <span class="pill-count">${cnt}</span>
+            </button>`;
+        })
+        .join('');
+
+    const catCounts = Object.fromEntries(
+      (facets.byCategory || []).map((r) => [r.category, Number(r.count)])
+    );
+    els.categoryPills.innerHTML = categories
+      .map((cat) => {
+        const cnt = cat.id === 'all' ? domCount + intlCount : catCounts[cat.id] || 0;
+        return `
+          <button class="pill ${state.category === cat.id ? 'active' : ''}" data-category="${esc(cat.id)}">
+            <span>${cat.icon} ${esc(cat.label)}</span>
+            <span class="pill-count">${cnt}</span>
+          </button>`;
+      })
+      .join('');
+  }
+
+  function renderActiveFilterChips() {
+    const chips = [];
+    if (state.scope === 'domestic') chips.push({ key: 'scope', label: '範圍：國內新聞' });
+    if (state.scope === 'international') chips.push({ key: 'scope', label: '範圍：國外新聞' });
+    if (state.scope === 'favorites') chips.push({ key: 'scope', label: '範圍：⭐ 最愛國家' });
+    if (state.region !== 'all') chips.push({ key: 'region', label: `地區：${state.region}` });
+    if (state.country !== 'all') {
+      const c = getCountryInfo(state.country);
+      chips.push({ key: 'country', label: `國家：${c.flag} ${c.name}` });
+    }
+    if (state.publisher !== 'all') {
+      const p = (state.meta?.domesticPublishers || []).find((x) => x.id === state.publisher);
+      chips.push({ key: 'publisher', label: `發布單位：${p ? p.name : state.publisher}` });
+    }
+    if (state.category !== 'all') {
+      const cat = (state.meta?.categories || []).find((x) => x.id === state.category);
+      chips.push({ key: 'category', label: `分類：${cat ? cat.label : state.category}` });
+    }
+    if (state.q.trim()) {
+      chips.push({ key: 'q', label: `關鍵字：「${state.q.trim()}」` });
+    }
+
+    if (!chips.length) {
+      els.activeFiltersBar.classList.add('hidden');
+      return;
+    }
+    els.activeFiltersBar.classList.remove('hidden');
+    els.activeFilterChips.innerHTML = chips
+      .map(
+        (ch) => `
+        <span class="active-chip">
+          ${esc(ch.label)}
+          <button data-remove-filter="${ch.key}" title="移除此篩選">✕</button>
+        </span>`
+      )
+      .join('');
+  }
+
+  // ==================== RENDER ARTICLES GRID ====================
+  function renderArticles(data) {
+    const items = data.items || [];
+    const total = data.total || 0;
+
+    els.feedStats.textContent = `共找到 ${total} 篇新聞（第 ${data.page} / ${Math.max(data.totalPages, 1)} 頁）`;
+
+    if (!items.length) {
+      els.articlesGrid.innerHTML = '';
+      els.paginationBar.innerHTML = '';
+      els.emptyState.classList.remove('hidden');
+      if (state.scope === 'favorites' && !(state.meta?.favoriteCountries || []).length) {
+        els.emptyTitle.textContent = '尚未加入任何最愛國家';
+        els.emptyDesc.textContent = '請在上方「地區與國家」列表中，點擊國家右側的 ☆ 星號加入最愛國家！';
+      } else {
+        els.emptyTitle.textContent = '目前篩選條件下沒有符合的新聞';
+        els.emptyDesc.textContent = '請嘗試切換其他國家、發布單位或新聞類別，或點擊右上角重新整理。';
+      }
+      return;
+    }
+
+    els.emptyState.classList.add('hidden');
+    els.articlesGrid.innerHTML = items
+      .map((item) => {
+        const c = getCountryInfo(item.country_code);
+        const hasCover = Boolean(item.cover_image);
+        const imgCount = item.image_count || (hasCover ? 1 : 0);
+        const fullLabel =
+          item.full_scraped === 1
+            ? `<span class="full-badge">✓ 已收錄全文${imgCount > 0 ? ` · ${imgCount} 張圖` : ''}</span>`
+            : `<span class="full-badge pending">${IS_STATIC ? '新聞摘要' : '點擊即時抓取全文'}</span>`;
+
+        return `
+          <article class="article-card" data-article-id="${esc(item.id)}">
+            ${
+              hasCover
+                ? `<div class="card-media">
+                    <img src="${imgSrc(item.cover_image)}" referrerpolicy="no-referrer" alt="${esc(item.title)}" loading="lazy"
+                      onerror="this.parentElement.classList.add('placeholder'); this.parentElement.innerHTML='📰';" />
+                    <div class="card-badges-top">
+                      <span class="badge-cat cat-${esc(item.category)}">${esc(item.category_label)}</span>
+                      <span class="badge-country">${c.flag} ${esc(item.country_name)}</span>
+                    </div>
+                  </div>`
+                : `<div class="card-media placeholder">
+                    <span>📰</span>
+                    <div class="card-badges-top">
+                      <span class="badge-cat cat-${esc(item.category)}">${esc(item.category_label)}</span>
+                      <span class="badge-country">${c.flag} ${esc(item.country_name)}</span>
+                    </div>
+                  </div>`
+            }
+            <div class="card-body">
+              <div class="card-pub-row">
+                <span class="publisher-tag">${esc(item.publisher_name)}</span>
+                <span>${formatRelativeTime(item.published_at)}</span>
+              </div>
+              <h3 class="card-title">${esc(item.title)}</h3>
+              <p class="card-summary">${esc(item.summary || '點擊閱讀完整抓取的新聞全文與相關圖片...')}</p>
+              <div class="card-footer">
+                ${fullLabel}
+                <span>閱讀全文 →</span>
+              </div>
+            </div>
+          </article>
+        `;
+      })
+      .join('');
+
+    renderPagination(data.page, data.totalPages);
+  }
+
+  function renderPagination(currentPage, totalPages) {
+    if (totalPages <= 1) {
+      els.paginationBar.innerHTML = '';
+      return;
+    }
+    const buttons = [];
+    buttons.push(`<button class="page-btn" data-page="${currentPage - 1}" ${currentPage <= 1 ? 'disabled' : ''}>← 上一頁</button>`);
+
+    const start = Math.max(1, currentPage - 2);
+    const end = Math.min(totalPages, currentPage + 2);
+    if (start > 1) {
+      buttons.push(`<button class="page-btn" data-page="1">1</button>`);
+      if (start > 2) buttons.push(`<span style="padding:0 4px; color:var(--text-muted)">…</span>`);
+    }
+    for (let p = start; p <= end; p++) {
+      buttons.push(`<button class="page-btn ${p === currentPage ? 'active' : ''}" data-page="${p}">${p}</button>`);
+    }
+    if (end < totalPages) {
+      if (end < totalPages - 1) buttons.push(`<span style="padding:0 4px; color:var(--text-muted)">…</span>`);
+      buttons.push(`<button class="page-btn" data-page="${totalPages}">${totalPages}</button>`);
+    }
+
+    buttons.push(`<button class="page-btn" data-page="${currentPage + 1}" ${currentPage >= totalPages ? 'disabled' : ''}>下一頁 →</button>`);
+    els.paginationBar.innerHTML = buttons.join('');
+  }
+
+  // ==================== ARTICLE READER MODAL ====================
+  async function openArticleModal(articleId, forceRefresh = false) {
+    state.currentModalArticleId = articleId;
+    els.articleModal.classList.remove('hidden');
+    document.body.style.overflow = 'hidden';
+    els.modalLoading.classList.remove('hidden');
+    els.readerArticle.classList.add('hidden');
+    els.modalBadges.innerHTML = '';
+
+    try {
+      const url = IS_STATIC
+        ? `./data/articles/${encodeURIComponent(articleId)}.json`
+        : `/api/articles/${encodeURIComponent(articleId)}${forceRefresh ? '?refresh=1' : ''}`;
+      const res = await fetch(url);
+      if (!res.ok) throw new Error('無法載入文章');
+      const art = await res.json();
+      renderArticleModal(art);
+    } catch (err) {
+      els.modalLoading.innerHTML = `<p>載入文章失敗：${esc(err.message)}</p>`;
+    }
+  }
+
+  function renderArticleModal(art) {
+    const c = getCountryInfo(art.country_code);
+    els.modalBadges.innerHTML = `
+      <span class="badge-cat cat-${esc(art.category)}">${esc(art.category_label)}</span>
+      <span class="pill" style="padding:3px 10px; font-size:0.76rem;">${c.flag} ${esc(art.country_name)}</span>
+      <span class="pill" style="padding:3px 10px; font-size:0.76rem; font-weight:700;">${esc(art.publisher_name)}</span>
+    `;
+    els.modalOriginalLink.href = art.url || '#';
+    els.modalTitle.textContent = art.title;
+
+    const images = Array.isArray(art.images) ? art.images : [];
+    const wordCount = (art.content_text || '').length;
+    els.modalMeta.innerHTML = `
+      <span>📅 發布時間：${formatFullDate(art.published_at)}</span>
+      <span>📝 已抓取字數：${wordCount.toLocaleString()} 字</span>
+      <span>🖼️ 圖片：${images.length} 張</span>
+    `;
+
+    const contentHtml = art.content_html || '';
+    const coverAlreadyInline =
+      art.cover_image &&
+      (contentHtml.includes(encodeURIComponent(art.cover_image)) || contentHtml.includes(art.cover_image));
+
+    if (art.cover_image && !coverAlreadyInline) {
+      els.readerHeroImg.referrerPolicy = 'no-referrer';
+      els.readerHeroImg.src = imgSrc(art.cover_image);
+      els.readerHeroImg.alt = art.title;
+      els.readerHeroImg.onerror = () => els.readerHero.classList.add('hidden');
+      els.readerHero.classList.remove('hidden');
+    } else {
+      els.readerHero.classList.add('hidden');
+    }
+
+    if (contentHtml && contentHtml.trim().length > 20) {
+      els.readerContent.innerHTML = contentHtml;
+    } else if (art.content_text) {
+      els.readerContent.innerHTML = art.content_text
+        .split(/\n+/)
+        .map((p) => `<p>${esc(p)}</p>`)
+        .join('');
+    } else {
+      els.readerContent.innerHTML = `<p>${esc(art.summary || '原網站限制自動抓取完整內文，請點擊右上角「原文連結」閱讀。')}</p>`;
+    }
+
+    els.readerContent.querySelectorAll('img').forEach((img) => {
+      img.referrerPolicy = 'no-referrer';
+      img.onerror = () => {
+        const fig = img.closest('figure');
+        if (fig) fig.remove();
+        else img.remove();
+      };
+      img.addEventListener('click', () => openLightbox(img.src, img.alt));
+    });
+
+    if (images.length > 0) {
+      els.galleryCount.textContent = images.length;
+      els.galleryGrid.innerHTML = images
+        .map(
+          (img) => `
+          <figure class="gallery-item">
+            <img src="${imgSrc(img.url)}" referrerpolicy="no-referrer" alt="${esc(img.alt || img.caption || art.title)}" loading="lazy"
+              onerror="this.closest('figure').remove();" />
+            ${img.caption || img.alt ? `<figcaption>${esc(img.caption || img.alt)}</figcaption>` : ''}
+          </figure>`
+        )
+        .join('');
+      els.galleryGrid.querySelectorAll('img').forEach((img) => {
+        img.addEventListener('click', () => openLightbox(img.src, img.alt));
+      });
+      els.readerGallery.classList.remove('hidden');
+    } else {
+      els.readerGallery.classList.add('hidden');
+    }
+
+    els.modalLoading.classList.add('hidden');
+    els.readerArticle.classList.remove('hidden');
+  }
+
+  function closeArticleModal() {
+    els.articleModal.classList.add('hidden');
+    document.body.style.overflow = '';
+    state.currentModalArticleId = null;
+  }
+
+  function openLightbox(src, caption = '') {
+    els.lightboxImg.referrerPolicy = 'no-referrer';
+    els.lightboxImg.src = src;
+    els.lightboxCaption.textContent = caption || '';
+    els.imageLightbox.classList.remove('hidden');
+  }
+
+  function closeLightbox() {
+    els.imageLightbox.classList.add('hidden');
+    els.lightboxImg.src = '';
+  }
+
+  // ==================== FAVORITE COUNTRY TOGGLE ====================
+  async function handleToggleFavoriteCountry(code) {
+    if (IS_STATIC) {
+      const favs = getLocalFavorites();
+      const idx = favs.indexOf(code);
+      let favorited = false;
+      if (idx >= 0) {
+        favs.splice(idx, 1);
+      } else {
+        favs.push(code);
+        favorited = true;
+      }
+      setLocalFavorites(favs);
+      if (state.meta) state.meta.favoriteCountries = favs;
+      const c = getCountryInfo(code);
+      showToast(favorited ? `⭐ 已將「${c.flag} ${c.name}」加入最愛國家` : `已將「${c.flag} ${c.name}」移出最愛國家`);
+      renderFilters();
+      if (state.scope === 'favorites') {
+        state.page = 1;
+        fetchArticles();
+      }
+      return;
+    }
+
+    const res = await fetch(`/api/favorites/countries/${encodeURIComponent(code)}/toggle`, {
+      method: 'POST',
+    });
+    if (!res.ok) return;
+    const data = await res.json();
+    if (state.meta) {
+      state.meta.favoriteCountries = data.favorites;
+    }
+    const c = getCountryInfo(code);
+    showToast(data.favorited ? `⭐ 已將「${c.flag} ${c.name}」加入最愛國家` : `已將「${c.flag} ${c.name}」移出最愛國家`);
+    renderFilters();
+    if (state.scope === 'favorites') {
+      state.page = 1;
+      fetchArticles();
+    }
+  }
+
+  // ==================== FILTER RESET ====================
+  function resetAllFilters() {
+    state.scope = 'all';
+    state.region = 'all';
+    state.country = 'all';
+    state.publisher = 'all';
+    state.category = 'all';
+    state.q = '';
+    state.page = 1;
+    els.searchInput.value = '';
+    els.clearSearchBtn.classList.add('hidden');
+    renderFilters();
+    fetchArticles();
+  }
+
+  // ==================== EVENT LISTENERS ====================
+  els.brandHome.addEventListener('click', () => {
+    resetAllFilters();
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  });
+
+  let searchTimer = null;
+  els.searchInput.addEventListener('input', () => {
+    const val = els.searchInput.value;
+    els.clearSearchBtn.classList.toggle('hidden', !val);
+    clearTimeout(searchTimer);
+    searchTimer = setTimeout(() => {
+      state.q = val;
+      state.page = 1;
+      fetchArticles();
+    }, 260);
+  });
+
+  els.clearSearchBtn.addEventListener('click', () => {
+    els.searchInput.value = '';
+    els.clearSearchBtn.classList.add('hidden');
+    state.q = '';
+    state.page = 1;
+    fetchArticles();
+  });
+
+  els.manualScrapeBtn.addEventListener('click', async () => {
+    if (IS_STATIC) {
+      els.manualScrapeBtn.disabled = true;
+      await Promise.all([fetchMeta(true), fetchTrending(true)]);
+      fetchArticles();
+      els.manualScrapeBtn.disabled = false;
+      showToast('已同步最新新聞資料（GitHub Actions 每 10 分鐘自動爬取更新）');
+      return;
+    }
+    els.manualScrapeBtn.disabled = true;
+    const res = await fetch('/api/scrape/trigger', { method: 'POST' });
+    const data = await res.json();
+    showToast(data.message || '已觸發抓取');
+    await pollStatus();
+  });
+
+  document.querySelectorAll('.scope-tab').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      state.scope = btn.dataset.scope;
+      state.country = 'all';
+      state.region = 'all';
+      if (state.scope === 'international' || state.scope === 'favorites') {
+        state.publisher = 'all';
+      }
+      state.page = 1;
+      renderFilters();
+      fetchArticles();
+    });
+  });
+
+  document.querySelectorAll('[data-quick-scope]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      state.scope = btn.dataset.quickScope;
+      state.country = 'all';
+      state.region = 'all';
+      state.publisher = 'all';
+      state.page = 1;
+      renderFilters();
+      fetchArticles();
+      document.getElementById('filterDock').scrollIntoView({ behavior: 'smooth' });
+    });
+  });
+
+  els.daysSelect.addEventListener('change', async () => {
+    state.days = Number(els.daysSelect.value) || 14;
+    state.page = 1;
+    if (IS_STATIC && state.meta) {
+      state.meta.facets = computeStaticFacets(state.staticArticles, state.days);
+      renderFilters();
+      fetchArticles();
+    } else {
+      await fetchMeta();
+      fetchArticles();
+    }
+  });
+
+  els.sortSelect.addEventListener('change', () => {
+    state.sort = els.sortSelect.value;
+    state.page = 1;
+    fetchArticles();
+  });
+
+  document.addEventListener('click', (e) => {
+    const favBtn = e.target.closest('[data-fav-toggle]');
+    if (favBtn) {
+      e.stopPropagation();
+      handleToggleFavoriteCountry(favBtn.dataset.favToggle);
+      return;
+    }
+
+    const countryBtn = e.target.closest('[data-country]');
+    if (countryBtn) {
+      state.country = countryBtn.dataset.country;
+      if (state.scope === 'favorites') state.scope = 'all';
+      if (state.country !== 'TW' && state.country !== 'all') state.publisher = 'all';
+      state.page = 1;
+      renderFilters();
+      fetchArticles();
+      return;
+    }
+
+    const regionBtn = e.target.closest('[data-region]');
+    if (regionBtn) {
+      state.region = regionBtn.dataset.region;
+      state.country = 'all';
+      if (state.scope === 'favorites') state.scope = 'all';
+      state.page = 1;
+      renderFilters();
+      fetchArticles();
+      return;
+    }
+
+    const pubBtn = e.target.closest('[data-publisher]');
+    if (pubBtn) {
+      state.publisher = pubBtn.dataset.publisher;
+      if (state.publisher !== 'all') {
+        state.scope = 'domestic';
+        state.country = 'TW';
+        state.region = 'all';
+      }
+      state.page = 1;
+      renderFilters();
+      fetchArticles();
+      return;
+    }
+
+    const catBtn = e.target.closest('[data-category]');
+    if (catBtn) {
+      state.category = catBtn.dataset.category;
+      state.page = 1;
+      renderFilters();
+      fetchArticles();
+      return;
+    }
+
+    const topicBtn = e.target.closest('[data-topic]');
+    if (topicBtn) {
+      const kw = topicBtn.dataset.topic;
+      const sc = topicBtn.dataset.scope;
+      state.scope = sc || 'all';
+      state.q = kw;
+      state.country = 'all';
+      state.region = 'all';
+      state.publisher = 'all';
+      state.page = 1;
+      els.searchInput.value = kw;
+      els.clearSearchBtn.classList.remove('hidden');
+      renderFilters();
+      fetchArticles();
+      document.getElementById('filterDock').scrollIntoView({ behavior: 'smooth' });
+      return;
+    }
+
+    const remBtn = e.target.closest('[data-remove-filter]');
+    if (remBtn) {
+      const k = remBtn.dataset.removeFilter;
+      if (k === 'q') {
+        state.q = '';
+        els.searchInput.value = '';
+        els.clearSearchBtn.classList.add('hidden');
+      } else {
+        state[k] = 'all';
+      }
+      state.page = 1;
+      renderFilters();
+      fetchArticles();
+      return;
+    }
+
+    const pageBtn = e.target.closest('[data-page]');
+    if (pageBtn && !pageBtn.disabled) {
+      state.page = Number(pageBtn.dataset.page);
+      fetchArticles();
+      document.getElementById('filterDock').scrollIntoView({ behavior: 'smooth' });
+      return;
+    }
+
+    const card = e.target.closest('[data-article-id]');
+    if (card) {
+      openArticleModal(card.dataset.articleId, false);
+    }
+  });
+
+  els.resetFiltersBtn.addEventListener('click', resetAllFilters);
+  els.emptyResetBtn.addEventListener('click', resetAllFilters);
+
+  els.modalCloseBtn.addEventListener('click', closeArticleModal);
+  els.articleModal.addEventListener('click', (e) => {
+    if (e.target === els.articleModal) closeArticleModal();
+  });
+  els.modalRescrapeBtn.addEventListener('click', () => {
+    if (state.currentModalArticleId) {
+      openArticleModal(state.currentModalArticleId, true);
+    }
+  });
+  els.readerHeroImg.addEventListener('click', () => {
+    openLightbox(els.readerHeroImg.src, els.readerHeroImg.alt);
+  });
+
+  els.lightboxClose.addEventListener('click', closeLightbox);
+  els.imageLightbox.addEventListener('click', (e) => {
+    if (e.target === els.imageLightbox) closeLightbox();
+  });
+
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') {
+      if (!els.imageLightbox.classList.contains('hidden')) closeLightbox();
+      else if (!els.articleModal.classList.contains('hidden')) closeArticleModal();
+    }
+  });
+
+  // ==================== BOOTSTRAP ====================
+  async function init() {
+    initTheme();
+    await Promise.all([fetchMeta(), fetchTrending()]);
+    await fetchArticles();
+
+    setInterval(updateCountdownText, 1000);
+    setInterval(pollStatus, IS_STATIC ? 60000 : 6000);
+  }
+
+  init();
+})();
