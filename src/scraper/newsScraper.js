@@ -127,12 +127,32 @@ async function runPool(items, concurrency, worker) {
   return results;
 }
 
+async function fetchFeedXml(url, timeoutMs = 8000) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const res = await fetch(url, {
+      redirect: 'follow',
+      signal: controller.signal,
+      headers: {
+        'User-Agent': USER_AGENT,
+        Accept: 'application/rss+xml, application/xml, text/xml, application/atom+xml, */*',
+      },
+    });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    return await res.text();
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 async function ingestFeed(feedConfig) {
   const cutoff = Date.now() - RETENTION_MS;
   const country = COUNTRY_MAP[feedConfig.countryCode] || COUNTRY_MAP.INTL;
 
   try {
-    const feed = await rssParser.parseURL(feedConfig.url);
+    const xml = await fetchFeedXml(feedConfig.url, 8000);
+    const feed = await rssParser.parseString(xml);
     const items = (feed.items || []).slice(0, feedConfig.limit || 20);
     let inserted = 0;
     const newArticles = [];
@@ -312,14 +332,18 @@ async function runScrapeCycle(reason = 'scheduled', options = {}) {
     // 1. Prune articles older than 14 days
     const pruned = pruneExpired();
 
-    // 2. Fetch all RSS feeds in parallel (concurrency 10)
-    const perFeedNew = await runPool(FEEDS, 10, (feed) => ingestFeed(feed));
+    // 2. Fetch all RSS feeds in parallel (concurrency 12, hard 8s timeout per feed)
+    const rssStart = Date.now();
+    const perFeedNew = await runPool(FEEDS, 12, (feed) => ingestFeed(feed));
     const newlyInserted = perFeedNew.flat();
+    console.log(
+      `[Scraper] RSS phase done in ${((Date.now() - rssStart) / 1000).toFixed(1)}s — new items: ${newlyInserted.length}`
+    );
 
     // 3. Refresh trending scores immediately after RSS ingestion so UI updates quickly
     refreshAllTrendScores();
 
-    // 4. Scrape full article text & images for newly added + pending articles
+    // 4. Scrape full article text & images for newly added + pending articles (with hard time budget)
     const cutoff = Date.now() - RETENTION_MS;
     const pending = stmts.getPendingScrape.all(cutoff, maxFullScrape);
     const scrapeTargetsMap = new Map();
@@ -328,9 +352,21 @@ async function runScrapeCycle(reason = 'scheduled', options = {}) {
       if (scrapeTargetsMap.size >= maxFullScrape) break;
     }
     const scrapeTargets = [...scrapeTargetsMap.values()];
+    const budgetMs = Number(options.budgetMs) || 75000;
+    const scrapeDeadline = Date.now() + budgetMs;
 
     let fullUpdated = 0;
-    const scrapeResults = await runPool(scrapeTargets, concurrency, (rec) => scrapeFullArticleRecord(rec));
+    const scrapeResults = await runPool(scrapeTargets, concurrency, async (rec) => {
+      if (Date.now() > scrapeDeadline) return false;
+      try {
+        return await Promise.race([
+          scrapeFullArticleRecord(rec),
+          new Promise((resolve) => setTimeout(() => resolve(false), 7500)),
+        ]);
+      } catch {
+        return false;
+      }
+    });
     fullUpdated = scrapeResults.filter(Boolean).length;
 
     // 5. Recompute trending scores with enriched full text, categories & cover images
