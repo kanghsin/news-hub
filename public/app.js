@@ -42,6 +42,8 @@
     meta: null,
     status: null,
     staticArticles: [],
+    staticArticlesById: new Map(),
+    renderedItemsById: new Map(),
     dynamicCategoryCounts: null,
     dynamicCategoryTotal: null,
     lastKnownFinishAt: null,
@@ -332,6 +334,87 @@
     };
   }
 
+  const articleCache = new Map();
+  const inFlightArticles = new Map();
+
+  async function loadHotArticlesBundle(bustCache = false) {
+    if (!IS_STATIC) return;
+    try {
+      const qs = bustCache ? `?t=${Date.now()}` : '';
+      const res = await fetch(`./data/articles-hot.json${qs}`);
+      if (!res.ok) return;
+      const bundle = await res.json();
+      if (!bundle || typeof bundle !== 'object') return;
+      for (const [id, payload] of Object.entries(bundle)) {
+        const meta = state.staticArticlesById.get(id);
+        if (!meta || !payload) continue;
+        articleCache.set(id, {
+          ...meta,
+          content_html: payload.h || '',
+          content_text: payload.t || '',
+          word_count: Number(payload.w) || (payload.t ? payload.t.length : 0),
+          images: Array.isArray(payload.i) ? payload.i : [],
+        });
+      }
+    } catch {
+      // Fallback transparently to per-article JSON
+    }
+  }
+
+  function fetchFullArticle(articleId, forceRefresh = false) {
+    if (!forceRefresh && articleCache.has(articleId)) {
+      return Promise.resolve(articleCache.get(articleId));
+    }
+    if (!forceRefresh && inFlightArticles.has(articleId)) {
+      return inFlightArticles.get(articleId);
+    }
+    const url = IS_STATIC
+      ? `./data/articles/${encodeURIComponent(articleId)}.json${forceRefresh ? `?t=${Date.now()}` : ''}`
+      : `/api/articles/${encodeURIComponent(articleId)}${forceRefresh ? '?refresh=1' : ''}`;
+
+    const promise = fetch(url)
+      .then((res) => {
+        if (!res.ok) throw new Error('無法載入文章');
+        return res.json();
+      })
+      .then((art) => {
+        articleCache.set(articleId, art);
+        return art;
+      })
+      .finally(() => {
+        inFlightArticles.delete(articleId);
+      });
+
+    inFlightArticles.set(articleId, promise);
+    return promise;
+  }
+
+  function prefetchArticle(articleId) {
+    if (!articleId || articleCache.has(articleId) || inFlightArticles.has(articleId)) return;
+    fetchFullArticle(articleId, false).catch(() => {});
+  }
+
+  let prefetchTimer = null;
+  function schedulePrefetchVisible(items) {
+    if (!Array.isArray(items) || !items.length) return;
+    if (prefetchTimer) clearTimeout(prefetchTimer);
+    prefetchTimer = setTimeout(async () => {
+      const missing = items.map((i) => i.id).filter((id) => id && !articleCache.has(id)).slice(0, 12);
+      if (!missing.length) return;
+      let idx = 0;
+      const worker = async () => {
+        while (idx < missing.length) {
+          const id = missing[idx++];
+          if (articleCache.has(id)) continue;
+          try {
+            await fetchFullArticle(id, false);
+          } catch {}
+        }
+      };
+      await Promise.all([worker(), worker(), worker()]);
+    }, 220);
+  }
+
   // ==================== API / DATA FETCHERS ====================
   async function fetchMeta(bustCache = false) {
     if (IS_STATIC) {
@@ -344,6 +427,8 @@
       const meta = await metaRes.json();
       const articles = await artRes.json();
       state.staticArticles = Array.isArray(articles) ? articles : [];
+      state.staticArticlesById = new Map(state.staticArticles.map((a) => [a.id, a]));
+      if (bustCache) articleCache.clear();
       meta.favoriteCountries = getLocalFavorites();
       meta.facets = computeStaticFacets(state.staticArticles, state.days);
       state.meta = meta;
@@ -353,6 +438,8 @@
       }
       renderFilters();
       renderStatus();
+      // Silently preload ~550 newest + trending full articles in background for 0ms click open!
+      loadHotArticlesBundle(bustCache);
       return;
     }
 
@@ -1093,6 +1180,10 @@
       .join('');
 
     renderPagination(data.page, data.totalPages);
+    for (const item of items) {
+      if (item && item.id) state.renderedItemsById.set(item.id, item);
+    }
+    schedulePrefetchVisible(items);
   }
 
   function renderPagination(currentPage, totalPages) {
@@ -1122,24 +1213,67 @@
   }
 
   // ==================== ARTICLE READER MODAL ====================
+  function renderArticlePreview(preview) {
+    const c = getCountryInfo(preview.country_code);
+    els.modalBadges.innerHTML = `
+      <span class="badge-cat cat-${esc(preview.category)}">${esc(preview.category_label)}</span>
+      <span class="pill" style="padding:3px 10px; font-size:0.76rem;">${c.flag} ${esc(preview.country_name)}</span>
+      <span class="pill" style="padding:3px 10px; font-size:0.76rem; font-weight:700;">${esc(preview.publisher_name)}</span>
+    `;
+    els.modalOriginalLink.href = preview.url || '#';
+    els.modalTitle.textContent = preview.title || '';
+    els.modalMeta.innerHTML = `
+      <span>📅 發布時間：${formatFullDate(preview.published_at)}</span>
+      <span>⏳ 載入完整內文中...</span>
+    `;
+    if (preview.cover_image) {
+      els.readerHeroImg.referrerPolicy = 'no-referrer';
+      els.readerHeroImg.src = imgSrc(preview.cover_image);
+      els.readerHeroImg.alt = preview.title || '';
+      els.readerHeroImg.onerror = () => els.readerHero.classList.add('hidden');
+      els.readerHero.classList.remove('hidden');
+    } else {
+      els.readerHero.classList.add('hidden');
+    }
+    els.readerContent.innerHTML = preview.summary
+      ? `<p>${esc(preview.summary)}</p><p class="article-inline-loading">⏳ 正在載入完整新聞全文與圖片...</p>`
+      : `<p class="article-inline-loading">⏳ 正在載入完整新聞全文與圖片...</p>`;
+    els.readerGallery.classList.add('hidden');
+    els.modalLoading.classList.add('hidden');
+    els.readerArticle.classList.remove('hidden');
+  }
+
   async function openArticleModal(articleId, forceRefresh = false) {
     state.currentModalArticleId = articleId;
     els.articleModal.classList.remove('hidden');
     document.body.style.overflow = 'hidden';
-    els.modalLoading.classList.remove('hidden');
-    els.readerArticle.classList.add('hidden');
-    els.modalBadges.innerHTML = '';
+
+    // 1. 0ms instant open if already in memory cache (hot bundle or prefetched)
+    if (!forceRefresh && articleCache.has(articleId)) {
+      renderArticleModal(articleCache.get(articleId));
+      return;
+    }
+
+    // 2. 0ms optimistic preview so user sees title, image & summary immediately (zero blank spinner wait!)
+    const preview = state.staticArticlesById.get(articleId) || state.renderedItemsById.get(articleId);
+    if (preview) {
+      renderArticlePreview(preview);
+    } else {
+      els.modalLoading.innerHTML = '<div class="spinner"></div><p>載入文章全文與圖片中...</p>';
+      els.modalLoading.classList.remove('hidden');
+      els.readerArticle.classList.add('hidden');
+      els.modalBadges.innerHTML = '';
+    }
 
     try {
-      const url = IS_STATIC
-        ? `./data/articles/${encodeURIComponent(articleId)}.json`
-        : `/api/articles/${encodeURIComponent(articleId)}${forceRefresh ? '?refresh=1' : ''}`;
-      const res = await fetch(url);
-      if (!res.ok) throw new Error('無法載入文章');
-      const art = await res.json();
+      const art = await fetchFullArticle(articleId, forceRefresh);
+      if (state.currentModalArticleId !== articleId) return;
       renderArticleModal(art);
     } catch (err) {
-      els.modalLoading.innerHTML = `<p>載入文章失敗：${esc(err.message)}</p>`;
+      if (state.currentModalArticleId !== articleId) return;
+      if (!preview) {
+        els.modalLoading.innerHTML = `<p>載入文章失敗：${esc(err.message)}</p>`;
+      }
     }
   }
 
@@ -1154,7 +1288,7 @@
     els.modalTitle.textContent = art.title;
 
     const images = Array.isArray(art.images) ? art.images : [];
-    const wordCount = (art.content_text || '').length;
+    const wordCount = typeof art.word_count === 'number' ? art.word_count : (art.content_text || '').length;
     els.modalMeta.innerHTML = `
       <span>📅 發布時間：${formatFullDate(art.published_at)}</span>
       <span>📝 已抓取字數：${wordCount.toLocaleString()} 字</span>
@@ -1844,6 +1978,25 @@
       openArticleModal(card.dataset.articleId, false);
     }
   });
+
+  // Instant prefetch when finger touches (mobile) or pointer hovers (desktop) a card
+  document.addEventListener(
+    'touchstart',
+    (e) => {
+      const card = e.target.closest('[data-article-id]');
+      if (card) prefetchArticle(card.dataset.articleId);
+    },
+    { passive: true }
+  );
+  document.addEventListener(
+    'pointerenter',
+    (e) => {
+      if (e.pointerType !== 'mouse') return;
+      const card = e.target.closest && e.target.closest('[data-article-id]');
+      if (card) prefetchArticle(card.dataset.articleId);
+    },
+    true
+  );
 
   els.resetFiltersBtn.addEventListener('click', resetAllFilters);
   els.emptyResetBtn.addEventListener('click', resetAllFilters);

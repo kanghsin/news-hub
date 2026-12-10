@@ -100,10 +100,13 @@ app.get('/api/articles/:id', async (req, res) => {
       return res.status(404).json({ error: 'Article not found' });
     }
 
-    // On-demand full article text & images extraction if not yet scraped or refresh requested
-    if (forceRefresh || row.full_scraped <= 0 || (row.content_text || '').length < 100) {
-      await scrapeFullArticleRecord(row);
-      row = stmts.getArticleById.get(id);
+    // On-demand full article extraction ONLY when explicitly requested or never scraped yet (with 4.5s guard so clicks never hang)
+    if (forceRefresh || row.full_scraped === 0) {
+      await Promise.race([
+        scrapeFullArticleRecord(row),
+        new Promise((resolve) => setTimeout(resolve, 4500)),
+      ]);
+      row = stmts.getArticleById.get(id) || row;
     }
 
     let images = [];

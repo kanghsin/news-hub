@@ -184,6 +184,7 @@ async function main() {
 
   const listItems = [];
   const storeRows = [];
+  const fullById = new Map();
 
   for (const row of allRows) {
     let images = [];
@@ -218,6 +219,14 @@ async function main() {
       published_at: row.published_at,
       full_scraped: row.full_scraped,
       trend_score: row.trend_score,
+    });
+
+    fullById.set(row.id, {
+      h: staticHtml,
+      w: safeText.length,
+      i: images,
+      t: staticHtml ? '' : safeText,
+      country_code: row.country_code,
     });
 
     // Per-article full JSON (full text + inline HTML + images)
@@ -279,13 +288,43 @@ async function main() {
 
   const trending = getTodayTrending();
 
+  // Build compact hot-articles bundle (top newest overall + top newest per major country + all trending)
+  // so 95%+ of clicks open in 0ms with ZERO GitHub Pages CDN round-trip!
+  const hotBundle = {};
+  const addHot = (id) => {
+    if (!id || hotBundle[id]) return;
+    const entry = fullById.get(id);
+    if (!entry) return;
+    hotBundle[id] = entry.t
+      ? { h: entry.h, w: entry.w, i: entry.i, t: entry.t }
+      : { h: entry.h, w: entry.w, i: entry.i };
+  };
+  // 1. All trending lead + top stories
+  for (const bucket of [trending.domestic, trending.international]) {
+    for (const art of bucket?.topArticles || []) addHot(art.id);
+  }
+  // 2. Top 260 newest articles across all countries
+  for (const item of listItems.slice(0, 260)) addHot(item.id);
+  // 3. Top 180 newest Taiwan articles + top 40 newest per key international country
+  const perCountryQuota = { TW: 180, JP: 40, US: 40, KR: 30, HK: 25, UK: 20, DE: 20, FR: 20 };
+  const perCountryCount = {};
+  for (const item of listItems) {
+    const quota = perCountryQuota[item.country_code];
+    if (!quota) continue;
+    const cur = perCountryCount[item.country_code] || 0;
+    if (cur >= quota) continue;
+    perCountryCount[item.country_code] = cur + 1;
+    addHot(item.id);
+  }
+
   fs.writeFileSync(path.join(DATA_OUT_DIR, 'meta.json'), JSON.stringify(meta), 'utf8');
   fs.writeFileSync(path.join(DATA_OUT_DIR, 'trending.json'), JSON.stringify(trending), 'utf8');
   fs.writeFileSync(path.join(DATA_OUT_DIR, 'articles.json'), JSON.stringify(listItems), 'utf8');
+  fs.writeFileSync(path.join(DATA_OUT_DIR, 'articles-hot.json'), JSON.stringify(hotBundle), 'utf8');
   fs.writeFileSync(path.join(DATA_OUT_DIR, 'articles-store.json'), JSON.stringify(storeRows), 'utf8');
 
   console.log(
-    `[BuildStatic] Done! Exported ${listItems.length} articles (full-scraped: ${listItems.filter((a) => a.full_scraped === 1).length}) to dist/`
+    `[BuildStatic] Done! Exported ${listItems.length} articles (full-scraped: ${listItems.filter((a) => a.full_scraped === 1).length}, hot-bundle: ${Object.keys(hotBundle).length}) to dist/`
   );
   process.exit(0);
 }
