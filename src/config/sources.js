@@ -7,6 +7,11 @@ const CATEGORIES = [
   { id: 'politics', label: '政治', icon: '🏛️' },
   { id: 'stock', label: '股市', icon: '📈' },
   { id: 'law', label: '法條', icon: '⚖️' },
+  { id: 'sports', label: '運動', icon: '⚾' },
+  { id: 'entertainment', label: '影劇', icon: '🎬' },
+  { id: 'health', label: '健康', icon: '🏥' },
+  { id: 'travel', label: '旅遊美食', icon: '✈️' },
+  { id: 'housing', label: '房產消費', icon: '🏠' },
   { id: 'life', label: '生活', icon: '🌿' },
   { id: 'weather', label: '氣象', icon: '🌦️' },
   { id: 'tech', label: '科技', icon: '💻' },
@@ -17,40 +22,28 @@ const CATEGORIES = [
 const LIFE_SUBTOPICS = [
   { id: 'all', label: '全部生活', icon: '🌿', keywords: [] },
   {
-    id: 'food_travel',
-    label: '美食旅遊',
-    icon: '🍜',
-    keywords: ['美食', '餐廳', '咖啡', '旅遊', '景點', '機票', '飯店', '住宿', '觀光', '出國', '拉麵', '小吃', '夜市', '甜點', '旅行', '航空', 'travel', 'food', 'restaurant', 'hotel', 'tourism'],
+    id: 'transit',
+    label: '交通通勤',
+    icon: '🚆',
+    keywords: ['台鐵', '高鐵', '捷運', '國道', '塞車', '交通', '航班', '停車', '公車', '駕照', '鉄道', '新幹線', '列車', 'traffic', 'transit', 'flight', 'rail'],
   },
   {
-    id: 'health',
-    label: '健康醫療',
-    icon: '🏥',
-    keywords: ['健康', '醫療', '醫院', '醫師', '病毒', '疾管署', '疾病', '疫苗', '流感', '癌症', '養生', '睡眠', '飲食', '營養', '確診', '藥', '病患', 'health', 'medical', 'hospital', 'virus', 'cancer', 'doctor', 'vaccine', 'wellness'],
-  },
-  {
-    id: 'weather_transit',
-    label: '天氣交通',
-    icon: '🌦️',
-    keywords: ['天氣', '氣象', '颱風', '豪雨', '寒流', '高溫', '降雨', '地震', '冷氣團', '台鐵', '高鐵', '捷運', '國道', '塞車', '交通', '航班', '停車', 'weather', 'typhoon', 'storm', 'earthquake', 'flight', 'traffic'],
-  },
-  {
-    id: 'culture_ent',
-    label: '藝文娛樂',
-    icon: '🎬',
-    keywords: ['電影', '影劇', '戲劇', '演唱會', '音樂', '藝文', '展覽', '文化', '明星', '藝人', '歌手', '演員', '唱片', '金馬', '金鐘', '書評', '舞台劇', 'arts', 'culture', 'movie', 'film', 'music', 'concert', 'entertainment', 'actor'],
-  },
-  {
-    id: 'sports',
-    label: '運動賽事',
-    icon: '⚾',
-    keywords: ['棒球', '中職', 'NBA', 'MLB', '羽球', '網球', '籃球', '足球', '奧運', '運動', '球團', '比賽', '球員', '冠軍', '得分', '季後賽', '體壇', 'sports', 'baseball', 'basketball', 'football', 'tennis', 'olympic', 'bwf'],
-  },
-  {
-    id: 'pet_home',
-    label: '寵物居家消費',
+    id: 'pet',
+    label: '寵物毛孩',
     icon: '🐾',
-    keywords: ['寵物', '毛孩', '貓', '狗', '動物園', '居家', '房價', '租屋', '電價', '優惠', '折扣', '買一送一', '超商', '消費', '育兒', '教育', '大考', '學校', 'pet', 'animal', 'home', 'shopping', 'discount', 'education'],
+    keywords: ['寵物', '毛孩', '貓', '狗', '動物園', '動物', '浪浪', '獸醫', 'pet', 'dog', 'cat', 'animal', 'zoo'],
+  },
+  {
+    id: 'edu',
+    label: '教育育兒',
+    icon: '🎓',
+    keywords: ['教育', '學校', '大學', '高中', '國中', '國小', '學測', '分科', '會考', '育兒', '親子', '托嬰', '老師', '學生', 'education', 'school', 'university', 'student', 'parenting'],
+  },
+  {
+    id: 'daily',
+    label: '居家日常',
+    icon: '🏡',
+    keywords: ['生活', '居家', '收納', '家電', '節日', '連假', '命理', '星座', '職場', '請假', '退休', 'lifestyle', 'daily', 'home', 'holiday'],
   },
 ];
 
@@ -148,7 +141,7 @@ const FEEDS = [
     countryCode: 'TW',
     publisherId: 'cna',
     publisherName: '中央社 CNA',
-    defaultCategory: 'life',
+    defaultCategory: 'entertainment',
     limit: 60,
   },
   {
@@ -158,7 +151,7 @@ const FEEDS = [
     countryCode: 'TW',
     publisherId: 'cna',
     publisherName: '中央社 CNA',
-    defaultCategory: 'life',
+    defaultCategory: 'sports',
     limit: 60,
   },
   {
@@ -168,7 +161,7 @@ const FEEDS = [
     countryCode: 'TW',
     publisherId: 'cna',
     publisherName: '中央社 CNA',
-    defaultCategory: 'life',
+    defaultCategory: 'entertainment',
     limit: 60,
   },
   {
@@ -240,7 +233,7 @@ const FEEDS = [
     countryCode: 'TW',
     publisherId: 'ltn',
     publisherName: '自由時報 LTN',
-    defaultCategory: 'life',
+    defaultCategory: 'sports',
     limit: 60,
   },
   {
@@ -250,7 +243,7 @@ const FEEDS = [
     countryCode: 'TW',
     publisherId: 'ltn',
     publisherName: '自由時報 LTN',
-    defaultCategory: 'life',
+    defaultCategory: 'entertainment',
     limit: 60,
   },
   {
@@ -312,7 +305,7 @@ const FEEDS = [
     countryCode: 'TW',
     publisherId: 'yahoo_tw',
     publisherName: 'Yahoo 奇摩新聞',
-    defaultCategory: 'life',
+    defaultCategory: 'health',
     limit: 60,
   },
   {
@@ -342,7 +335,7 @@ const FEEDS = [
     countryCode: 'TW',
     publisherId: 'yahoo_tw',
     publisherName: 'Yahoo 奇摩新聞',
-    defaultCategory: 'life',
+    defaultCategory: 'sports',
     limit: 60,
   },
 
@@ -470,7 +463,7 @@ const FEEDS = [
     countryCode: 'TW',
     publisherId: 'ettoday',
     publisherName: 'ETtoday 新聞雲',
-    defaultCategory: 'life',
+    defaultCategory: 'health',
     limit: 60,
   },
   {
@@ -480,7 +473,7 @@ const FEEDS = [
     countryCode: 'TW',
     publisherId: 'ettoday',
     publisherName: 'ETtoday 新聞雲',
-    defaultCategory: 'life',
+    defaultCategory: 'travel',
     limit: 60,
   },
   {
@@ -500,7 +493,7 @@ const FEEDS = [
     countryCode: 'TW',
     publisherId: 'ettoday',
     publisherName: 'ETtoday 新聞雲',
-    defaultCategory: 'life',
+    defaultCategory: 'sports',
     limit: 50,
   },
   {
@@ -510,7 +503,7 @@ const FEEDS = [
     countryCode: 'TW',
     publisherId: 'ettoday',
     publisherName: 'ETtoday 新聞雲',
-    defaultCategory: 'life',
+    defaultCategory: 'entertainment',
     limit: 50,
   },
 
@@ -589,7 +582,7 @@ const FEEDS = [
     countryCode: 'US',
     publisherId: 'nyt',
     publisherName: 'New York Times',
-    defaultCategory: 'life',
+    defaultCategory: 'health',
     limit: 14,
   },
   {
@@ -599,7 +592,7 @@ const FEEDS = [
     countryCode: 'US',
     publisherId: 'nyt',
     publisherName: 'New York Times',
-    defaultCategory: 'life',
+    defaultCategory: 'entertainment',
     limit: 14,
   },
   {
@@ -639,7 +632,7 @@ const FEEDS = [
     countryCode: 'US',
     publisherId: 'cbs',
     publisherName: 'CBS News',
-    defaultCategory: 'life',
+    defaultCategory: 'health',
     limit: 14,
   },
   {
@@ -739,7 +732,7 @@ const FEEDS = [
     countryCode: 'US',
     publisherId: 'npr',
     publisherName: 'NPR News',
-    defaultCategory: 'life',
+    defaultCategory: 'entertainment',
     limit: 10,
   },
   {
@@ -749,7 +742,7 @@ const FEEDS = [
     countryCode: 'US',
     publisherId: 'npr',
     publisherName: 'NPR News',
-    defaultCategory: 'life',
+    defaultCategory: 'health',
     limit: 10,
   },
   {
@@ -829,7 +822,7 @@ const FEEDS = [
     countryCode: 'US',
     publisherId: 'espn',
     publisherName: 'ESPN Sports',
-    defaultCategory: 'life',
+    defaultCategory: 'sports',
     limit: 16,
   },
   {
@@ -891,7 +884,7 @@ const FEEDS = [
     countryCode: 'JP',
     publisherId: 'nhk',
     publisherName: 'NHK ニュース',
-    defaultCategory: 'life',
+    defaultCategory: 'entertainment',
     limit: 14,
   },
   {
@@ -901,7 +894,7 @@ const FEEDS = [
     countryCode: 'JP',
     publisherId: 'nhk',
     publisherName: 'NHK ニュース',
-    defaultCategory: 'life',
+    defaultCategory: 'health',
     limit: 12,
   },
   {
@@ -911,7 +904,7 @@ const FEEDS = [
     countryCode: 'JP',
     publisherId: 'nhk',
     publisherName: 'NHK ニュース',
-    defaultCategory: 'life',
+    defaultCategory: 'sports',
     limit: 12,
   },
   {
@@ -1083,7 +1076,7 @@ const FEEDS = [
     countryCode: 'UK',
     publisherId: 'bbc',
     publisherName: 'BBC News',
-    defaultCategory: 'life',
+    defaultCategory: 'health',
     limit: 25,
   },
   {
@@ -1093,7 +1086,7 @@ const FEEDS = [
     countryCode: 'UK',
     publisherId: 'bbc',
     publisherName: 'BBC News',
-    defaultCategory: 'life',
+    defaultCategory: 'entertainment',
     limit: 25,
   },
   {
@@ -1535,7 +1528,7 @@ const FEEDS = [
     countryCode: 'CA',
     publisherId: 'cbc',
     publisherName: 'CBC News',
-    defaultCategory: 'life',
+    defaultCategory: 'health',
     limit: 20,
   },
   {

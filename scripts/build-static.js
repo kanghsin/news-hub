@@ -121,8 +121,8 @@ async function main() {
   await hydrateFromPreviousStore();
 
   if (!skipScrape) {
-    const maxFull = Number(process.env.MAX_FULL_SCRAPE || 850);
-    await runScrapeCycle('github-actions', { maxFullScrape: maxFull, concurrency: 32, budgetMs: 190000 });
+    const maxFull = Number(process.env.MAX_FULL_SCRAPE || 600);
+    await runScrapeCycle('github-actions', { maxFullScrape: maxFull, concurrency: 32, budgetMs: 120000 });
   } else {
     pruneExpired();
   }
@@ -231,7 +231,7 @@ async function main() {
   const status = getSchedulerStatus();
   status.isRunning = false;
   status.lastRunFinishedAt = status.lastRunFinishedAt || now;
-  status.nextRunAt = now + 10 * 60 * 1000;
+  status.nextRunAt = now + 5 * 60 * 1000;
   status.totalActiveArticles = listItems.length;
 
   const meta = {

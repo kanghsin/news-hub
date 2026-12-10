@@ -2,8 +2,8 @@ name: Update News & Deploy GitHub Pages
 
 on:
   schedule:
-    # Run every 10 minutes at off-peak offset minutes (avoids GitHub :00/:30 thundering herd delays)
-    - cron: '3,13,23,33,43,53 * * * *'
+    # Run every 5 minutes
+    - cron: '*/5 * * * *'
   push:
     branches: ['main']
   workflow_dispatch:
@@ -39,7 +39,7 @@ jobs:
 
       - name: Scrape domestic (21d) & international (14d) news with full text and build static site
         env:
-          MAX_FULL_SCRAPE: '850'
+          MAX_FULL_SCRAPE: '600'
         run: |
           REPO_NAME="${GITHUB_REPOSITORY#*/}"
           export PREV_STORE_URL="https://${GITHUB_REPOSITORY_OWNER}.github.io/${REPO_NAME}/data/articles-store.json"

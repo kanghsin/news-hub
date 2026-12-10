@@ -22,7 +22,7 @@ const {
 } = require('./articleExtractor');
 const { refreshAllTrendScores } = require('./trending');
 
-const SCRAPE_INTERVAL_MS = 10 * 60 * 1000; // Every 10 minutes
+const SCRAPE_INTERVAL_MS = 5 * 60 * 1000; // Every 5 minutes
 
 const rssParser = new Parser({
   timeout: 12000,
@@ -453,9 +453,9 @@ function startScheduler() {
   // Kick off initial scrape immediately in background
   runScrapeCycle('startup').catch((e) => console.error('[Scraper] Startup error:', e));
 
-  // Schedule automatic fetch every 10 minutes
+  // Schedule automatic fetch every 5 minutes
   schedulerState.timer = setInterval(() => {
-    runScrapeCycle('interval-10m').catch((e) => console.error('[Scraper] Interval error:', e));
+    runScrapeCycle('interval-5m').catch((e) => console.error('[Scraper] Interval error:', e));
   }, SCRAPE_INTERVAL_MS);
 }
 
@@ -504,7 +504,7 @@ function getSchedulerStatus() {
 
   return {
     isRunning: schedulerState.isRunning,
-    intervalMinutes: 10,
+    intervalMinutes: 5,
     retentionDays: INTL_RETENTION_DAYS,
     domesticRetentionDays: DOMESTIC_RETENTION_DAYS,
     intlRetentionDays: INTL_RETENTION_DAYS,

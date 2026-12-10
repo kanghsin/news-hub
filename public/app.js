@@ -469,7 +469,7 @@
 
     if (IS_STATIC) {
       els.syncDot.classList.remove('running');
-      els.syncStatusLabel.textContent = 'GitHub 每 10 分鐘自動抓取';
+      els.syncStatusLabel.textContent = 'GitHub 每 5 分鐘自動抓取';
       els.manualScrapeBtn.disabled = false;
       els.manualScrapeBtn.innerHTML = '<span class="btn-icon">↻</span> 同步最新';
       els.modalRescrapeBtn.classList.add('hidden');
@@ -516,7 +516,7 @@
       els.syncDot.classList.remove('running');
     }
     if (!st.nextRunAt) {
-      els.syncCountdown.textContent = '每 10 分鐘自動排程';
+      els.syncCountdown.textContent = '每 5 分鐘自動排程';
       return;
     }
     const remainingSec = Math.max(0, Math.floor((st.nextRunAt - Date.now()) / 1000));
@@ -1212,7 +1212,7 @@
   function renderSyncModalContent() {
     const st = state.status || {};
     const lastFinish = st.lastRunFinishedAt ? formatFullDate(st.lastRunFinishedAt) : '首次抓取中';
-    const nextRun = st.nextRunAt ? formatFullDate(st.nextRunAt) : '每 10 分鐘自動排程';
+    const nextRun = st.nextRunAt ? formatFullDate(st.nextRunAt) : '每 5 分鐘自動排程';
     const newCount = Number(st.lastNewCount || 0);
     const updatedCount = Number(st.lastUpdatedCount || 0);
     const prunedCount = Number(st.lastPrunedCount || 0);
@@ -1220,7 +1220,7 @@
     els.syncStatsGrid.innerHTML = `
       <div class="sync-stat-card">
         <span class="sync-stat-label">排程狀態</span>
-        <span class="sync-stat-value green">${st.isRunning ? '抓取中...' : `每 ${st.intervalMinutes || 10} 分鐘自動抓取`}</span>
+        <span class="sync-stat-value green">${st.isRunning ? '抓取中...' : `每 ${st.intervalMinutes || 5} 分鐘自動抓取`}</span>
       </div>
       <div class="sync-stat-card">
         <span class="sync-stat-label">本次新抓取新聞</span>
@@ -1255,7 +1255,7 @@
         ? `<div class="sync-stat-card" style="grid-column: 1 / -1; background: var(--accent-blue-soft); border-color: var(--accent-blue);">
             <span class="sync-stat-label" style="color: var(--accent-blue); font-weight: 700;">ℹ️ GitHub 雲端排程說明</span>
             <span style="font-size: 0.82rem; color: var(--text-secondary); line-height: 1.55;">
-              已設定 GitHub Actions 每 10 分鐘（:03/:13/:23/:33/:43/:53）自動爬取並更新網站；免費版 GitHub 排程在尖峰時段偶爾會延遲數分鐘。
+              已設定雲端每 5 分鐘自動爬取並更新網站（搭配 cron-job.org 24 小時準時觸發 GitHub Actions）。
               若想立刻強制雲端抓取，可點此
               <a href="${esc(st.ghActionsUrl || 'https://github.com/kanghsin/news-hub/actions/workflows/deploy-pages.yml')}" target="_blank" rel="noopener noreferrer" style="color: var(--accent-blue); font-weight: 700; text-decoration: underline;">前往 GitHub Actions 點擊 Run workflow ↗</a>
             </span>
@@ -1458,7 +1458,7 @@
       await Promise.all([fetchMeta(true), fetchTrending(true)]);
       fetchArticles();
       els.manualScrapeBtn.disabled = false;
-      showToast('已同步最新新聞資料（GitHub Actions 每 10 分鐘自動爬取更新）');
+      showToast('已同步最新新聞資料（雲端每 5 分鐘自動爬取更新）');
       return;
     }
     els.manualScrapeBtn.disabled = true;
@@ -1746,7 +1746,7 @@
     await fetchArticles();
 
     setInterval(updateCountdownText, 1000);
-    setInterval(pollStatus, IS_STATIC ? 60000 : 6000);
+    setInterval(pollStatus, IS_STATIC ? 30000 : 6000);
   }
 
   init();
