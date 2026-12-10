@@ -42,6 +42,9 @@
     manualScrapeBtn: document.getElementById('manualScrapeBtn'),
     themeToggleBtn: document.getElementById('themeToggleBtn'),
 
+    trendingSection: document.getElementById('trendingSection'),
+    trendingHeader: document.getElementById('trendingHeader'),
+    trendingToggleBtn: document.getElementById('trendingToggleBtn'),
     domesticHotTopics: document.getElementById('domesticHotTopics'),
     domesticTrendingList: document.getElementById('domesticTrendingList'),
     intlHotTopics: document.getElementById('intlHotTopics'),
@@ -1757,9 +1760,32 @@
     }
   });
 
+  // ==================== TRENDING COLLAPSE (Desktop expanded, Mobile collapsed initially) ====================
+  function setTrendingCollapsed(collapsed) {
+    if (!els.trendingSection || !els.trendingToggleBtn) return;
+    els.trendingSection.classList.toggle('collapsed', collapsed);
+    els.trendingToggleBtn.setAttribute('aria-expanded', collapsed ? 'false' : 'true');
+    els.trendingToggleBtn.textContent = collapsed ? '展開今日趨勢 ▾' : '收合 ▴';
+  }
+
+  function initTrendingCollapseState() {
+    // Desktop (> 768px) stays expanded on refresh; Mobile (<= 768px) starts collapsed
+    const startCollapsed = window.innerWidth <= 768;
+    setTrendingCollapsed(startCollapsed);
+  }
+
+  if (els.trendingHeader) {
+    els.trendingHeader.addEventListener('click', (e) => {
+      if (e.target.closest('a')) return;
+      const isCurrentlyCollapsed = els.trendingSection.classList.contains('collapsed');
+      setTrendingCollapsed(!isCurrentlyCollapsed);
+    });
+  }
+
   // ==================== BOOTSTRAP ====================
   async function init() {
     initTheme();
+    initTrendingCollapseState();
     await Promise.all([fetchMeta(), fetchTrending()]);
     await fetchArticles();
 

@@ -52,18 +52,27 @@
 
   <main class="container main-content">
     <!-- SECTION 1: 今日趨勢 (國內 & 國外重要話題) -->
-    <section class="trending-section" aria-label="今日趨勢">
-      <div class="section-header">
+    <section class="trending-section" id="trendingSection" aria-label="今日趨勢">
+      <div class="section-header trending-header-clickable" id="trendingHeader">
         <div class="section-title-group">
           <span class="live-badge">TODAY'S TRENDING</span>
           <h2>🔥 今日趨勢・重要話題</h2>
         </div>
-        <div class="section-meta" id="trendingUpdatedText">
-          依據跨媒體報導熱度與時效性即時分析
+        <div class="trending-header-right">
+          <div class="section-meta" id="trendingUpdatedText">
+            依據跨媒體報導熱度與時效性即時分析
+          </div>
+          <button
+            type="button"
+            class="btn-ghost small trending-toggle-btn"
+            id="trendingToggleBtn"
+            aria-expanded="true"
+            aria-controls="trendingGrid"
+          >收合 ▴</button>
         </div>
       </div>
 
-      <div class="trending-grid">
+      <div class="trending-grid" id="trendingGrid">
         <!-- 國內趨勢 -->
         <div class="trending-panel domestic-panel">
           <div class="panel-header">
