@@ -1,4 +1,4 @@
-const { getRecentForTrending, stmts } = require('../db/database');
+const { getRecentForTrending, getRecentForCategoryTrending, stmts } = require('../db/database');
 const { extractKeywords } = require('./classifier');
 
 const HIGH_IMPACT_TERMS = [
@@ -24,8 +24,7 @@ function titleSimilarity(a, b) {
   return inter / Math.min(sa.size, sb.size);
 }
 
-function computeTrendingForScope(scope, persist = false) {
-  const rows = getRecentForTrending(scope, 48);
+function computeTrendingFromRows(rows, persist = false) {
   const now = Date.now();
 
   if (!rows.length) {
@@ -157,6 +156,16 @@ function computeTrendingForScope(scope, persist = false) {
   };
 }
 
+function computeTrendingForScope(scope, persist = false) {
+  const rows = getRecentForTrending(scope, 48);
+  return computeTrendingFromRows(rows, persist);
+}
+
+function computeLifestyleTrending() {
+  const rows = getRecentForCategoryTrending('life', 48);
+  return computeTrendingFromRows(rows, false);
+}
+
 function refreshAllTrendScores() {
   const domestic = computeTrendingForScope('domestic', true);
   const international = computeTrendingForScope('international', true);
@@ -167,6 +176,7 @@ function getTodayTrending() {
   return {
     domestic: computeTrendingForScope('domestic', false),
     international: computeTrendingForScope('international', false),
+    lifestyle: computeLifestyleTrending(),
     updatedAt: Date.now(),
   };
 }

@@ -13,6 +13,7 @@
     country: 'all',
     publisher: 'all',
     category: 'all',
+    lifeSubtopic: 'all',
     days: 14,
     sort: 'latest',
     q: '',
@@ -39,6 +40,9 @@
     domesticTrendingList: document.getElementById('domesticTrendingList'),
     intlHotTopics: document.getElementById('intlHotTopics'),
     intlTrendingList: document.getElementById('intlTrendingList'),
+    lifeHotTopics: document.getElementById('lifeHotTopics'),
+    lifeTrendingList: document.getElementById('lifeTrendingList'),
+    quickLifeBtn: document.getElementById('quickLifeBtn'),
     trendingUpdatedText: document.getElementById('trendingUpdatedText'),
 
     cntScopeAll: document.getElementById('cntScopeAll'),
@@ -53,6 +57,7 @@
     publisherFilterGroup: document.getElementById('publisherFilterGroup'),
     publisherPills: document.getElementById('publisherPills'),
     categoryPills: document.getElementById('categoryPills'),
+    lifeSubtopicPills: document.getElementById('lifeSubtopicPills'),
     activeFiltersBar: document.getElementById('activeFiltersBar'),
     activeFilterChips: document.getElementById('activeFilterChips'),
     resetFiltersBtn: document.getElementById('resetFiltersBtn'),
@@ -217,6 +222,13 @@
       if (state.country !== 'all' && a.country_code !== state.country) return false;
       if (state.region !== 'all' && a.region !== state.region) return false;
       if (state.category !== 'all' && a.category !== state.category) return false;
+      if (state.lifeSubtopic !== 'all') {
+        const sub = (state.meta?.lifeSubtopics || []).find((s) => s.id === state.lifeSubtopic);
+        if (sub && sub.keywords && sub.keywords.length) {
+          const hayLife = `${a.title} ${a.summary || ''}`.toLowerCase();
+          if (!sub.keywords.some((kw) => hayLife.includes(kw.toLowerCase()))) return false;
+        }
+      }
       if (state.publisher !== 'all' && a.publisher_id !== state.publisher) return false;
       if (qLower) {
         const hay = `${a.title} ${a.summary || ''} ${a.publisher_name || ''} ${a.country_name || ''}`.toLowerCase();
@@ -283,6 +295,7 @@
     const data = await res.json();
     renderTrendingPanel('domestic', data.domestic, els.domesticHotTopics, els.domesticTrendingList);
     renderTrendingPanel('international', data.international, els.intlHotTopics, els.intlTrendingList);
+    renderLifeTrendingPanel(data.lifestyle);
     if (data.updatedAt) {
       els.trendingUpdatedText.textContent = `跨媒體重要話題分析 · 更新於 ${new Date(data.updatedAt).toLocaleTimeString('zh-TW', { hour: '2-digit', minute: '2-digit' })}`;
     }
@@ -305,6 +318,7 @@
     if (state.country !== 'all') params.set('country', state.country);
     if (state.region !== 'all') params.set('region', state.region);
     if (state.category !== 'all') params.set('category', state.category);
+    if (state.lifeSubtopic !== 'all') params.set('lifeSubtopic', state.lifeSubtopic);
     if (state.publisher !== 'all') params.set('publisher', state.publisher);
     if (state.q.trim()) params.set('q', state.q.trim());
     params.set('days', String(state.days));
@@ -496,6 +510,55 @@
     listEl.innerHTML = `${leadHtml}<div class="trend-row-list">${rowsHtml}</div>`;
   }
 
+  function renderLifeTrendingPanel(panelData) {
+    if (!els.lifeHotTopics || !els.lifeTrendingList) return;
+    const hotTopics = panelData?.hotTopics || [];
+    const articles = panelData?.articles || [];
+
+    if (!hotTopics.length) {
+      els.lifeHotTopics.innerHTML = '<span class="topic-placeholder">正在彙整生活熱門話題...</span>';
+    } else {
+      els.lifeHotTopics.innerHTML = hotTopics
+        .slice(0, 8)
+        .map(
+          (t) => `
+          <button class="topic-chip" data-life-topic="${esc(t.keyword)}" title="點擊篩選「${esc(t.keyword)}」相關生活新聞">
+            <span>#${esc(t.keyword)}</span>
+            <span class="topic-cnt">${t.articleCount}篇</span>
+          </button>`
+        )
+        .join('');
+    }
+
+    if (!articles.length) {
+      els.lifeTrendingList.innerHTML = '<div class="topic-placeholder">正在抓取最新生活新聞...</div>';
+      return;
+    }
+
+    els.lifeTrendingList.innerHTML = articles
+      .slice(0, 4)
+      .map((item) => {
+        const c = getCountryInfo(item.country_code);
+        const hasImg = Boolean(item.cover_image);
+        return `
+          <div class="life-mini-card" data-article-id="${esc(item.id)}">
+            ${
+              hasImg
+                ? `<img class="life-mini-img" src="${imgSrc(item.cover_image)}" referrerpolicy="no-referrer" alt="${esc(item.title)}" loading="lazy" onerror="this.remove();" />`
+                : ''
+            }
+            <div class="life-mini-body">
+              <div class="trend-meta" style="margin-top:0;">
+                <span>${c.flag} ${esc(item.publisher_name)}</span>
+                <span>· ${formatRelativeTime(item.published_at)}</span>
+              </div>
+              <div class="life-mini-title">${esc(item.title)}</div>
+            </div>
+          </div>`;
+      })
+      .join('');
+  }
+
   // ==================== RENDER FILTERS ====================
   function renderFilters() {
     if (!state.meta) return;
@@ -609,6 +672,22 @@
           </button>`;
       })
       .join('');
+
+    const lifeSubtopics = state.meta.lifeSubtopics || [];
+    if (els.lifeSubtopicPills && lifeSubtopics.length) {
+      els.lifeSubtopicPills.innerHTML = lifeSubtopics
+        .map((sub) => {
+          const isActive =
+            sub.id === 'all'
+              ? state.category === 'life' && state.lifeSubtopic === 'all'
+              : state.lifeSubtopic === sub.id;
+          return `
+            <button class="pill ${isActive ? 'active' : ''}" data-life-subtopic="${esc(sub.id)}">
+              <span>${sub.icon} ${esc(sub.label)}</span>
+            </button>`;
+        })
+        .join('');
+    }
   }
 
   function renderActiveFilterChips() {
@@ -628,6 +707,10 @@
     if (state.category !== 'all') {
       const cat = (state.meta?.categories || []).find((x) => x.id === state.category);
       chips.push({ key: 'category', label: `分類：${cat ? cat.label : state.category}` });
+    }
+    if (state.lifeSubtopic !== 'all') {
+      const sub = (state.meta?.lifeSubtopics || []).find((x) => x.id === state.lifeSubtopic);
+      chips.push({ key: 'lifeSubtopic', label: `生活面向：${sub ? `${sub.icon} ${sub.label}` : state.lifeSubtopic}` });
     }
     if (state.q.trim()) {
       chips.push({ key: 'q', label: `關鍵字：「${state.q.trim()}」` });
@@ -913,6 +996,7 @@
     state.country = 'all';
     state.publisher = 'all';
     state.category = 'all';
+    state.lifeSubtopic = 'all';
     state.q = '';
     state.page = 1;
     els.searchInput.value = '';
@@ -990,6 +1074,21 @@
     });
   });
 
+  if (els.quickLifeBtn) {
+    els.quickLifeBtn.addEventListener('click', () => {
+      state.scope = 'all';
+      state.country = 'all';
+      state.region = 'all';
+      state.publisher = 'all';
+      state.category = 'life';
+      state.lifeSubtopic = 'all';
+      state.page = 1;
+      renderFilters();
+      fetchArticles();
+      document.getElementById('filterDock').scrollIntoView({ behavior: 'smooth' });
+    });
+  }
+
   els.daysSelect.addEventListener('change', async () => {
     state.days = Number(els.daysSelect.value) || 14;
     state.page = 1;
@@ -1056,9 +1155,37 @@
     const catBtn = e.target.closest('[data-category]');
     if (catBtn) {
       state.category = catBtn.dataset.category;
+      if (state.category !== 'life') state.lifeSubtopic = 'all';
       state.page = 1;
       renderFilters();
       fetchArticles();
+      return;
+    }
+
+    const lifeSubBtn = e.target.closest('[data-life-subtopic]');
+    if (lifeSubBtn) {
+      const subId = lifeSubBtn.dataset.lifeSubtopic;
+      state.category = 'life';
+      state.lifeSubtopic = subId;
+      state.page = 1;
+      renderFilters();
+      fetchArticles();
+      return;
+    }
+
+    const lifeTopicBtn = e.target.closest('[data-life-topic]');
+    if (lifeTopicBtn) {
+      const kw = lifeTopicBtn.dataset.lifeTopic;
+      state.scope = 'all';
+      state.category = 'life';
+      state.lifeSubtopic = 'all';
+      state.q = kw;
+      state.page = 1;
+      els.searchInput.value = kw;
+      els.clearSearchBtn.classList.remove('hidden');
+      renderFilters();
+      fetchArticles();
+      document.getElementById('filterDock').scrollIntoView({ behavior: 'smooth' });
       return;
     }
 

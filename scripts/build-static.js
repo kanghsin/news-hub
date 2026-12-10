@@ -1,6 +1,6 @@
 const fs = require('node:fs');
 const path = require('node:path');
-const { CATEGORIES, COUNTRIES, DOMESTIC_PUBLISHERS } = require('../src/config/sources');
+const { CATEGORIES, LIFE_SUBTOPICS, COUNTRIES, DOMESTIC_PUBLISHERS } = require('../src/config/sources');
 const { db, stmts, RETENTION_MS, pruneExpired, getFacets } = require('../src/db/database');
 const { runScrapeCycle, getSchedulerStatus } = require('../src/scraper/newsScraper');
 const { getTodayTrending } = require('../src/scraper/trending');
@@ -197,6 +197,7 @@ async function main() {
 
   const meta = {
     categories: CATEGORIES,
+    lifeSubtopics: LIFE_SUBTOPICS,
     countries: COUNTRIES,
     domesticPublishers: DOMESTIC_PUBLISHERS,
     favoriteCountries: [],

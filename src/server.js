@@ -2,7 +2,7 @@ const path = require('node:path');
 const dns = require('node:dns').promises;
 const net = require('node:net');
 const express = require('express');
-const { CATEGORIES, COUNTRIES, COUNTRY_MAP, DOMESTIC_PUBLISHERS } = require('./config/sources');
+const { CATEGORIES, LIFE_SUBTOPICS, COUNTRIES, COUNTRY_MAP, DOMESTIC_PUBLISHERS } = require('./config/sources');
 const {
   stmts,
   getFavoriteCountryCodes,
@@ -47,6 +47,7 @@ app.get('/api/meta', (req, res) => {
     const status = getSchedulerStatus();
     res.json({
       categories: CATEGORIES,
+      lifeSubtopics: LIFE_SUBTOPICS,
       countries: COUNTRIES,
       domesticPublishers: DOMESTIC_PUBLISHERS,
       favoriteCountries,
@@ -74,6 +75,7 @@ app.get('/api/articles', (req, res) => {
       country: req.query.country || 'all',
       region: req.query.region || 'all',
       category: req.query.category || 'all',
+      lifeSubtopic: req.query.lifeSubtopic || 'all',
       publisher: req.query.publisher || 'all',
       favoritesOnly: req.query.favoritesOnly === '1' || req.query.favoritesOnly === 'true',
       days: Number(req.query.days) || 14,

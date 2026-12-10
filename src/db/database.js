@@ -1,6 +1,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const { DatabaseSync } = require('node:sqlite');
+const { LIFE_SUBTOPICS } = require('../config/sources');
 
 const DATA_DIR = path.join(__dirname, '..', '..', 'data');
 const DB_PATH = path.join(DATA_DIR, 'news.db');
@@ -144,6 +145,7 @@ function queryArticles(opts = {}) {
     country = 'all',
     region = 'all',
     category = 'all',
+    lifeSubtopic = 'all',
     publisher = 'all',
     favoritesOnly = false,
     days = RETENTION_DAYS,
@@ -188,6 +190,18 @@ function queryArticles(opts = {}) {
   if (category && category !== 'all') {
     where.push('category = ?');
     params.push(category);
+  }
+
+  if (lifeSubtopic && lifeSubtopic !== 'all') {
+    const sub = LIFE_SUBTOPICS.find((s) => s.id === lifeSubtopic);
+    if (sub && sub.keywords.length > 0) {
+      const orClauses = sub.keywords.map(() => '(title LIKE ? OR summary LIKE ?)');
+      where.push(`(${orClauses.join(' OR ')})`);
+      for (const kw of sub.keywords) {
+        const like = `%${kw}%`;
+        params.push(like, like);
+      }
+    }
   }
 
   if (publisher && publisher !== 'all') {
@@ -319,6 +333,33 @@ function getRecentForTrending(scope, hours = 48) {
   return rows;
 }
 
+function getRecentForCategoryTrending(category, hours = 48) {
+  const since = Date.now() - hours * 60 * 60 * 1000;
+  let rows = db.prepare(`
+    SELECT id, url, title, summary, cover_image, images_json, scope, country_code, country_name,
+           region, publisher_id, publisher_name, category, category_label, published_at,
+           full_scraped, trend_score, keywords_json, length(content_text) as content_length
+    FROM articles
+    WHERE category = ? AND published_at >= ?
+    ORDER BY published_at DESC
+    LIMIT 240
+  `).all(category, since);
+
+  if (rows.length < 8) {
+    const fallbackSince = Date.now() - 7 * 24 * 60 * 60 * 1000;
+    rows = db.prepare(`
+      SELECT id, url, title, summary, cover_image, images_json, scope, country_code, country_name,
+             region, publisher_id, publisher_name, category, category_label, published_at,
+             full_scraped, trend_score, keywords_json, length(content_text) as content_length
+      FROM articles
+      WHERE category = ? AND published_at >= ?
+      ORDER BY published_at DESC
+      LIMIT 240
+    `).all(category, fallbackSince);
+  }
+  return rows;
+}
+
 module.exports = {
   db,
   stmts,
@@ -331,4 +372,5 @@ module.exports = {
   queryArticles,
   getFacets,
   getRecentForTrending,
+  getRecentForCategoryTrending,
 };
