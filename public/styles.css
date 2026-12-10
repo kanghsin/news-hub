@@ -1443,12 +1443,48 @@ a {
 
 .toast-container {
   position: fixed;
-  bottom: 22px;
+  bottom: 84px;
   right: 22px;
   z-index: 150;
   display: flex;
   flex-direction: column;
   gap: 8px;
+}
+
+.back-to-top {
+  position: fixed;
+  right: 24px;
+  bottom: 24px;
+  z-index: 90;
+  width: 48px;
+  height: 48px;
+  border-radius: 50%;
+  background: var(--accent);
+  color: #fff;
+  display: grid;
+  place-items: center;
+  box-shadow: 0 8px 22px rgba(185, 28, 28, 0.35);
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transform: translateY(14px) scale(0.9);
+  transition: opacity 0.22s ease, transform 0.22s ease, visibility 0.22s ease, background 0.16s ease;
+}
+
+.back-to-top.visible {
+  opacity: 1;
+  visibility: visible;
+  pointer-events: auto;
+  transform: translateY(0) scale(1);
+}
+
+.back-to-top:hover {
+  transform: translateY(-3px) scale(1.05);
+  box-shadow: 0 12px 26px rgba(185, 28, 28, 0.45);
+}
+
+.back-to-top:active {
+  transform: translateY(0) scale(0.96);
 }
 
 .toast {

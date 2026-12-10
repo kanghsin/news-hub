@@ -93,6 +93,7 @@
     lightboxImg: document.getElementById('lightboxImg'),
     lightboxCaption: document.getElementById('lightboxCaption'),
     lightboxClose: document.getElementById('lightboxClose'),
+    backToTopBtn: document.getElementById('backToTopBtn'),
     toastContainer: document.getElementById('toastContainer'),
   };
 
@@ -703,6 +704,7 @@
     let allPubLabel = '全部媒體';
     let allPubCount = 0;
     let showFlagPrefix = false;
+    let showPublisherBar = false;
 
     if (state.country !== 'all') {
       const cInfo = getCountryInfo(state.country);
@@ -710,13 +712,15 @@
       allPubCount = countryCounts[state.country] || 0;
       allPubLabel = `全部${cInfo.name}媒體`;
       els.publisherFilterTitle.textContent = `🏢 ${cInfo.flag} ${cInfo.name}新聞媒體`;
-      els.publisherFilterHint.textContent = `已顯示 ${cInfo.name} 的全部合作媒體，點選上方其他國家會自動切換該國媒體`;
+      els.publisherFilterHint.textContent = `已顯示 ${cInfo.name} 的全部合作媒體，切換其他國家會自動顯示該國媒體`;
+      showPublisherBar = pubList.length > 0;
     } else if (state.scope === 'domestic') {
       pubList = buildCountryPublishers('TW');
       allPubCount = domCount;
       allPubLabel = '全部台灣單位';
       els.publisherFilterTitle.textContent = '🏢 🇹🇼 台灣新聞發布單位';
-      els.publisherFilterHint.textContent = '依台灣各大新聞發布單位篩選（選取其他國家可顯示該國專屬媒體）';
+      els.publisherFilterHint.textContent = '依台灣各大新聞發布單位篩選';
+      showPublisherBar = pubList.length > 0;
     } else if (state.scope === 'favorites') {
       const favs = favoriteCountries || [];
       showFlagPrefix = favs.length > 1;
@@ -727,55 +731,32 @@
       pubList.sort((a, b) => b.count - a.count);
       allPubLabel = '全部最愛國家媒體';
       els.publisherFilterTitle.textContent = '🏢 ⭐ 最愛國家新聞媒體';
-      els.publisherFilterHint.textContent = favs.length
-        ? '顯示您加入「最愛國家」的所有新聞媒體'
-        : '請先點擊上方國家右側的 ☆ 加入最愛國家';
-    } else if (state.scope === 'international') {
-      showFlagPrefix = true;
-      const seenIntl = new Set();
-      for (const row of facetPubRows) {
-        if (row.country_code === 'TW') continue;
-        if (state.region !== 'all' && getCountryInfo(row.country_code).region !== state.region) continue;
-        const k = `${row.country_code}::${row.publisher_id}`;
-        if (seenIntl.has(k)) continue;
-        seenIntl.add(k);
-        const cfg = (publishersByCountry[row.country_code] || []).find((x) => x.id === row.publisher_id);
-        pubList.push({
-          id: row.publisher_id,
-          name: row.publisher_name,
-          countryCode: row.country_code,
-          color: cfg?.color || FALLBACK_COLORS[pubList.length % FALLBACK_COLORS.length],
-          count: Number(row.count) || 0,
-        });
-      }
-      pubList = pubList.slice(0, 18);
-      allPubCount = intlCount;
-      allPubLabel = '全部國外媒體';
-      els.publisherFilterTitle.textContent = '🏢 🌍 國外新聞媒體';
-      els.publisherFilterHint.textContent = '點選上方特定國家（如 🇺🇸 美國、🇯🇵 日本）可專看該國完整媒體清單';
+      els.publisherFilterHint.textContent = '顯示您加入「最愛國家」的所有新聞媒體';
+      showPublisherBar = favs.length > 0 && pubList.length > 0;
     } else {
-      pubList = buildCountryPublishers('TW');
-      allPubCount = domCount;
-      allPubLabel = '全部台灣單位';
-      els.publisherFilterTitle.textContent = '🏢 🇹🇼 台灣新聞發布單位';
-      els.publisherFilterHint.textContent = '點選上方任一國家（如 🇺🇸 美國、🇯🇵 日本、🇬🇧 英國），此區將自動切換顯示該國新聞媒體';
+      // When viewing All Countries / All Regions without selecting a specific country, hide publisher bar
+      showPublisherBar = false;
     }
 
-    els.publisherFilterGroup.classList.toggle('hidden', pubList.length === 0 && state.scope === 'favorites');
+    els.publisherFilterGroup.classList.toggle('hidden', !showPublisherBar);
 
-    els.publisherPills.innerHTML =
-      `<button class="pill ${state.publisher === 'all' ? 'active' : ''}" data-publisher="all">${esc(allPubLabel)} <span class="pill-count">${allPubCount}</span></button>` +
-      pubList
-        .map((p) => {
-          const flag = showFlagPrefix ? `${getCountryInfo(p.countryCode).flag} ` : '';
-          return `
-            <button class="pill ${state.publisher === p.id ? 'active' : ''}" data-publisher="${esc(p.id)}" data-pub-country="${esc(p.countryCode)}">
-              <span class="pub-dot" style="background:${p.color}"></span>
-              <span>${flag}${esc(p.name)}</span>
-              <span class="pill-count">${p.count}</span>
-            </button>`;
-        })
-        .join('');
+    if (showPublisherBar) {
+      els.publisherPills.innerHTML =
+        `<button class="pill ${state.publisher === 'all' ? 'active' : ''}" data-publisher="all">${esc(allPubLabel)} <span class="pill-count">${allPubCount}</span></button>` +
+        pubList
+          .map((p) => {
+            const flag = showFlagPrefix ? `${getCountryInfo(p.countryCode).flag} ` : '';
+            return `
+              <button class="pill ${state.publisher === p.id ? 'active' : ''}" data-publisher="${esc(p.id)}" data-pub-country="${esc(p.countryCode)}">
+                <span class="pub-dot" style="background:${p.color}"></span>
+                <span>${flag}${esc(p.name)}</span>
+                <span class="pill-count">${p.count}</span>
+              </button>`;
+          })
+          .join('');
+    } else {
+      els.publisherPills.innerHTML = '';
+    }
 
     const catCounts = Object.fromEntries(
       (facets.byCategory || []).map((r) => [r.category, Number(r.count)])
@@ -1253,6 +1234,9 @@
       state.region = regionBtn.dataset.region;
       state.country = 'all';
       state.publisher = 'all';
+      if (state.region === 'all' && state.scope === 'domestic') {
+        state.scope = 'all';
+      }
       if (state.scope === 'favorites') state.scope = 'all';
       state.page = 1;
       renderFilters();
@@ -1379,6 +1363,21 @@
   els.imageLightbox.addEventListener('click', (e) => {
     if (e.target === els.imageLightbox) closeLightbox();
   });
+
+  // Floating Back-to-Top button (appears whenever page is scrolled away from top)
+  function updateBackToTopVisibility() {
+    if (!els.backToTopBtn) return;
+    const isScrolled = (window.scrollY || document.documentElement.scrollTop || 0) > 0;
+    els.backToTopBtn.classList.toggle('visible', isScrolled);
+  }
+
+  window.addEventListener('scroll', updateBackToTopVisibility, { passive: true });
+  if (els.backToTopBtn) {
+    els.backToTopBtn.addEventListener('click', () => {
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    });
+  }
+  updateBackToTopVisibility();
 
   document.addEventListener('keydown', (e) => {
     if (e.key === 'Escape') {

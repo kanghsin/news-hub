@@ -162,11 +162,11 @@
         <div class="country-pills" id="countryPills"></div>
       </div>
 
-      <!-- Row 3: 動態國家新聞發布單位 / 媒體篩選 -->
-      <div class="filter-group" id="publisherFilterGroup">
+      <!-- Row 3: 動態國家新聞發布單位 / 媒體篩選（選擇特定國家或國內新聞時顯示） -->
+      <div class="filter-group hidden" id="publisherFilterGroup">
         <div class="filter-label">
-          <span id="publisherFilterTitle">🏢 台灣新聞發布單位</span>
-          <small class="hint-text" id="publisherFilterHint">點選上方任一國家（如 🇺🇸 美國、🇯🇵 日本），將自動切換顯示該國新聞媒體</small>
+          <span id="publisherFilterTitle">🏢 新聞媒體</span>
+          <small class="hint-text" id="publisherFilterHint"></small>
         </div>
         <div class="publisher-pills" id="publisherPills"></div>
       </div>
@@ -261,6 +261,13 @@
     <img id="lightboxImg" src="" alt="" />
     <p id="lightboxCaption"></p>
   </div>
+
+  <!-- Floating Back-to-Top Button -->
+  <button id="backToTopBtn" class="back-to-top" title="回到頂端" aria-label="回到頂端">
+    <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+      <polyline points="18 15 12 9 6 15"></polyline>
+    </svg>
+  </button>
 
   <!-- Toast Container -->
   <div class="toast-container" id="toastContainer"></div>
