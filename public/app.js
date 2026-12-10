@@ -55,6 +55,8 @@
     regionPills: document.getElementById('regionPills'),
     countryPills: document.getElementById('countryPills'),
     publisherFilterGroup: document.getElementById('publisherFilterGroup'),
+    publisherFilterTitle: document.getElementById('publisherFilterTitle'),
+    publisherFilterHint: document.getElementById('publisherFilterHint'),
     publisherPills: document.getElementById('publisherPills'),
     categoryPills: document.getElementById('categoryPills'),
     lifeSubtopicPills: document.getElementById('lifeSubtopicPills'),
@@ -192,6 +194,7 @@
     const countryMap = new Map();
     const catMap = new Map();
     const pubMap = new Map();
+    const pubByCountryMap = new Map();
     const regMap = new Map();
 
     for (const a of active) {
@@ -202,6 +205,18 @@
       if (a.scope === 'domestic') {
         pubMap.set(a.publisher_id, (pubMap.get(a.publisher_id) || 0) + 1);
       }
+      const key = `${a.country_code}::${a.publisher_id}`;
+      const existing = pubByCountryMap.get(key);
+      if (existing) {
+        existing.count++;
+      } else {
+        pubByCountryMap.set(key, {
+          country_code: a.country_code,
+          publisher_id: a.publisher_id,
+          publisher_name: a.publisher_name,
+          count: 1,
+        });
+      }
     }
 
     return {
@@ -209,6 +224,7 @@
       byCountry: [...countryMap.entries()].map(([country_code, count]) => ({ country_code, count })),
       byCategory: [...catMap.entries()].map(([category, count]) => ({ category, count })),
       byDomesticPublisher: [...pubMap.entries()].map(([publisher_id, count]) => ({ publisher_id, count })),
+      byPublisherByCountry: [...pubByCountryMap.values()].sort((a, b) => b.count - a.count),
       byRegion: [...regMap.entries()].map(([region, count]) => ({ region, count })),
     };
   }
@@ -643,23 +659,120 @@
 
     els.countryPills.innerHTML = allCountryBtn + countryChips;
 
-    const showDomesticPubs =
-      state.scope === 'all' || state.scope === 'domestic' || state.country === 'TW';
-    els.publisherFilterGroup.classList.toggle('hidden', !showDomesticPubs);
+    // Dynamic Publisher Filter Bar matching the selected country / scope
+    const publishersByCountry = state.meta.publishersByCountry || {};
+    const facetPubRows = facets.byPublisherByCountry || [];
+    const facetPubCountMap = new Map();
+    for (const row of facetPubRows) {
+      facetPubCountMap.set(`${row.country_code}::${row.publisher_id}`, Number(row.count) || 0);
+    }
 
-    const pubCounts = Object.fromEntries(
-      (facets.byDomesticPublisher || []).map((r) => [r.publisher_id, Number(r.count)])
-    );
+    const FALLBACK_COLORS = ['#1d4ed8', '#047857', '#b91c1c', '#7e22ce', '#c2410c', '#0369a1', '#0f766e', '#4338ca'];
+
+    function buildCountryPublishers(cc) {
+      const configured = publishersByCountry[cc] || [];
+      const seen = new Set();
+      const list = [];
+      for (const p of configured) {
+        seen.add(p.id);
+        list.push({
+          id: p.id,
+          name: p.name,
+          countryCode: cc,
+          color: p.color || '#1d4ed8',
+          count: facetPubCountMap.get(`${cc}::${p.id}`) || 0,
+        });
+      }
+      // Also include any historical publisher found in facets for this country
+      for (const row of facetPubRows) {
+        if (row.country_code === cc && !seen.has(row.publisher_id)) {
+          seen.add(row.publisher_id);
+          list.push({
+            id: row.publisher_id,
+            name: row.publisher_name,
+            countryCode: cc,
+            color: FALLBACK_COLORS[list.length % FALLBACK_COLORS.length],
+            count: Number(row.count) || 0,
+          });
+        }
+      }
+      return list.sort((a, b) => b.count - a.count);
+    }
+
+    let pubList = [];
+    let allPubLabel = '全部媒體';
+    let allPubCount = 0;
+    let showFlagPrefix = false;
+
+    if (state.country !== 'all') {
+      const cInfo = getCountryInfo(state.country);
+      pubList = buildCountryPublishers(state.country);
+      allPubCount = countryCounts[state.country] || 0;
+      allPubLabel = `全部${cInfo.name}媒體`;
+      els.publisherFilterTitle.textContent = `🏢 ${cInfo.flag} ${cInfo.name}新聞媒體`;
+      els.publisherFilterHint.textContent = `已顯示 ${cInfo.name} 的全部合作媒體，點選上方其他國家會自動切換該國媒體`;
+    } else if (state.scope === 'domestic') {
+      pubList = buildCountryPublishers('TW');
+      allPubCount = domCount;
+      allPubLabel = '全部台灣單位';
+      els.publisherFilterTitle.textContent = '🏢 🇹🇼 台灣新聞發布單位';
+      els.publisherFilterHint.textContent = '依台灣各大新聞發布單位篩選（選取其他國家可顯示該國專屬媒體）';
+    } else if (state.scope === 'favorites') {
+      const favs = favoriteCountries || [];
+      showFlagPrefix = favs.length > 1;
+      for (const cc of favs) {
+        pubList.push(...buildCountryPublishers(cc).filter((p) => p.count > 0));
+        allPubCount += countryCounts[cc] || 0;
+      }
+      pubList.sort((a, b) => b.count - a.count);
+      allPubLabel = '全部最愛國家媒體';
+      els.publisherFilterTitle.textContent = '🏢 ⭐ 最愛國家新聞媒體';
+      els.publisherFilterHint.textContent = favs.length
+        ? '顯示您加入「最愛國家」的所有新聞媒體'
+        : '請先點擊上方國家右側的 ☆ 加入最愛國家';
+    } else if (state.scope === 'international') {
+      showFlagPrefix = true;
+      const seenIntl = new Set();
+      for (const row of facetPubRows) {
+        if (row.country_code === 'TW') continue;
+        if (state.region !== 'all' && getCountryInfo(row.country_code).region !== state.region) continue;
+        const k = `${row.country_code}::${row.publisher_id}`;
+        if (seenIntl.has(k)) continue;
+        seenIntl.add(k);
+        const cfg = (publishersByCountry[row.country_code] || []).find((x) => x.id === row.publisher_id);
+        pubList.push({
+          id: row.publisher_id,
+          name: row.publisher_name,
+          countryCode: row.country_code,
+          color: cfg?.color || FALLBACK_COLORS[pubList.length % FALLBACK_COLORS.length],
+          count: Number(row.count) || 0,
+        });
+      }
+      pubList = pubList.slice(0, 18);
+      allPubCount = intlCount;
+      allPubLabel = '全部國外媒體';
+      els.publisherFilterTitle.textContent = '🏢 🌍 國外新聞媒體';
+      els.publisherFilterHint.textContent = '點選上方特定國家（如 🇺🇸 美國、🇯🇵 日本）可專看該國完整媒體清單';
+    } else {
+      pubList = buildCountryPublishers('TW');
+      allPubCount = domCount;
+      allPubLabel = '全部台灣單位';
+      els.publisherFilterTitle.textContent = '🏢 🇹🇼 台灣新聞發布單位';
+      els.publisherFilterHint.textContent = '點選上方任一國家（如 🇺🇸 美國、🇯🇵 日本、🇬🇧 英國），此區將自動切換顯示該國新聞媒體';
+    }
+
+    els.publisherFilterGroup.classList.toggle('hidden', pubList.length === 0 && state.scope === 'favorites');
+
     els.publisherPills.innerHTML =
-      `<button class="pill ${state.publisher === 'all' ? 'active' : ''}" data-publisher="all">全部國內單位 <span class="pill-count">${domCount}</span></button>` +
-      domesticPublishers
+      `<button class="pill ${state.publisher === 'all' ? 'active' : ''}" data-publisher="all">${esc(allPubLabel)} <span class="pill-count">${allPubCount}</span></button>` +
+      pubList
         .map((p) => {
-          const cnt = pubCounts[p.id] || 0;
+          const flag = showFlagPrefix ? `${getCountryInfo(p.countryCode).flag} ` : '';
           return `
-            <button class="pill ${state.publisher === p.id ? 'active' : ''}" data-publisher="${esc(p.id)}">
+            <button class="pill ${state.publisher === p.id ? 'active' : ''}" data-publisher="${esc(p.id)}" data-pub-country="${esc(p.countryCode)}">
               <span class="pub-dot" style="background:${p.color}"></span>
-              <span>${esc(p.name)}</span>
-              <span class="pill-count">${cnt}</span>
+              <span>${flag}${esc(p.name)}</span>
+              <span class="pill-count">${p.count}</span>
             </button>`;
         })
         .join('');
@@ -706,8 +819,13 @@
       chips.push({ key: 'country', label: `國家：${c.flag} ${c.name}` });
     }
     if (state.publisher !== 'all') {
-      const p = (state.meta?.domesticPublishers || []).find((x) => x.id === state.publisher);
-      chips.push({ key: 'publisher', label: `發布單位：${p ? p.name : state.publisher}` });
+      const allCfgPubs = Object.values(state.meta?.publishersByCountry || {}).flat();
+      const facetPub = (state.meta?.facets?.byPublisherByCountry || []).find(
+        (x) => x.publisher_id === state.publisher
+      );
+      const p = allCfgPubs.find((x) => x.id === state.publisher);
+      const pubName = p ? p.name : facetPub ? facetPub.publisher_name : state.publisher;
+      chips.push({ key: 'publisher', label: `新聞媒體：${pubName}` });
     }
     if (state.category !== 'all') {
       const cat = (state.meta?.categories || []).find((x) => x.id === state.category);
@@ -1057,9 +1175,7 @@
       state.scope = btn.dataset.scope;
       state.country = 'all';
       state.region = 'all';
-      if (state.scope === 'international' || state.scope === 'favorites') {
-        state.publisher = 'all';
-      }
+      state.publisher = 'all';
       state.page = 1;
       renderFilters();
       fetchArticles();
@@ -1124,8 +1240,8 @@
     const countryBtn = e.target.closest('[data-country]');
     if (countryBtn) {
       state.country = countryBtn.dataset.country;
+      state.publisher = 'all';
       if (state.scope === 'favorites') state.scope = 'all';
-      if (state.country !== 'TW' && state.country !== 'all') state.publisher = 'all';
       state.page = 1;
       renderFilters();
       fetchArticles();
@@ -1136,6 +1252,7 @@
     if (regionBtn) {
       state.region = regionBtn.dataset.region;
       state.country = 'all';
+      state.publisher = 'all';
       if (state.scope === 'favorites') state.scope = 'all';
       state.page = 1;
       renderFilters();
@@ -1146,9 +1263,9 @@
     const pubBtn = e.target.closest('[data-publisher]');
     if (pubBtn) {
       state.publisher = pubBtn.dataset.publisher;
-      if (state.publisher !== 'all') {
-        state.scope = 'domestic';
-        state.country = 'TW';
+      const pubCountry = pubBtn.dataset.pubCountry;
+      if (state.publisher !== 'all' && pubCountry && state.country === 'all' && state.scope !== 'favorites') {
+        state.country = pubCountry;
         state.region = 'all';
       }
       state.page = 1;

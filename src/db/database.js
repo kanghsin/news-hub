@@ -315,6 +315,14 @@ function getFacets(days = DOMESTIC_RETENTION_DAYS) {
     ORDER BY count DESC
   `).all(domCutoff);
 
+  const byPublisherByCountry = db.prepare(`
+    SELECT country_code, publisher_id, publisher_name, COUNT(*) as count
+    FROM articles
+    WHERE ${activeCond}
+    GROUP BY country_code, publisher_id
+    ORDER BY count DESC
+  `).all(domCutoff, intlCutoff);
+
   const byRegion = db.prepare(`
     SELECT region, COUNT(*) as count
     FROM articles WHERE ${activeCond}
@@ -327,6 +335,7 @@ function getFacets(days = DOMESTIC_RETENTION_DAYS) {
     byCountry,
     byCategory,
     byDomesticPublisher,
+    byPublisherByCountry,
     byRegion,
   };
 }

@@ -2,7 +2,7 @@ const path = require('node:path');
 const dns = require('node:dns').promises;
 const net = require('node:net');
 const express = require('express');
-const { CATEGORIES, LIFE_SUBTOPICS, COUNTRIES, COUNTRY_MAP, DOMESTIC_PUBLISHERS } = require('./config/sources');
+const { CATEGORIES, LIFE_SUBTOPICS, COUNTRIES, COUNTRY_MAP, DOMESTIC_PUBLISHERS, PUBLISHERS_BY_COUNTRY } = require('./config/sources');
 const {
   stmts,
   getFavoriteCountryCodes,
@@ -50,6 +50,7 @@ app.get('/api/meta', (req, res) => {
       lifeSubtopics: LIFE_SUBTOPICS,
       countries: COUNTRIES,
       domesticPublishers: DOMESTIC_PUBLISHERS,
+      publishersByCountry: PUBLISHERS_BY_COUNTRY,
       favoriteCountries,
       facets,
       status,

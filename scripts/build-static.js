@@ -1,6 +1,6 @@
 const fs = require('node:fs');
 const path = require('node:path');
-const { CATEGORIES, LIFE_SUBTOPICS, COUNTRIES, DOMESTIC_PUBLISHERS } = require('../src/config/sources');
+const { CATEGORIES, LIFE_SUBTOPICS, COUNTRIES, DOMESTIC_PUBLISHERS, PUBLISHERS_BY_COUNTRY } = require('../src/config/sources');
 const {
   db,
   stmts,
@@ -214,6 +214,7 @@ async function main() {
     lifeSubtopics: LIFE_SUBTOPICS,
     countries: COUNTRIES,
     domesticPublishers: DOMESTIC_PUBLISHERS,
+    publishersByCountry: PUBLISHERS_BY_COUNTRY,
     favoriteCountries: [],
     facets: getFacets(DOMESTIC_RETENTION_DAYS),
     status,
