@@ -29,6 +29,7 @@
   };
 
   const els = {
+    siteHeader: document.querySelector('.site-header'),
     brandHome: document.getElementById('brandHome'),
     searchForm: document.getElementById('searchForm'),
     searchInput: document.getElementById('searchInput'),
@@ -1716,20 +1717,37 @@
     if (e.target === els.imageLightbox) closeLightbox();
   });
 
-  // Floating Back-to-Top button (appears whenever page is scrolled away from top)
-  function updateBackToTopVisibility() {
-    if (!els.backToTopBtn) return;
-    const isScrolled = (window.scrollY || document.documentElement.scrollTop || 0) > 0;
-    els.backToTopBtn.classList.toggle('visible', isScrolled);
+  // Floating Back-to-Top button + Mobile sticky search-only compact header (with hysteresis to avoid scroll jitter)
+  let mobileHeaderCompact = false;
+  function handleWindowScroll() {
+    const y = window.scrollY || document.documentElement.scrollTop || 0;
+    if (els.backToTopBtn) {
+      els.backToTopBtn.classList.toggle('visible', y > 0);
+    }
+    if (els.siteHeader) {
+      if (window.innerWidth <= 768) {
+        if (!mobileHeaderCompact && y > 90) {
+          mobileHeaderCompact = true;
+          els.siteHeader.classList.add('mobile-compact');
+        } else if (mobileHeaderCompact && y < 30) {
+          mobileHeaderCompact = false;
+          els.siteHeader.classList.remove('mobile-compact');
+        }
+      } else if (mobileHeaderCompact) {
+        mobileHeaderCompact = false;
+        els.siteHeader.classList.remove('mobile-compact');
+      }
+    }
   }
 
-  window.addEventListener('scroll', updateBackToTopVisibility, { passive: true });
+  window.addEventListener('scroll', handleWindowScroll, { passive: true });
+  window.addEventListener('resize', handleWindowScroll, { passive: true });
   if (els.backToTopBtn) {
     els.backToTopBtn.addEventListener('click', () => {
       window.scrollTo({ top: 0, behavior: 'smooth' });
     });
   }
-  updateBackToTopVisibility();
+  handleWindowScroll();
 
   document.addEventListener('keydown', (e) => {
     if (e.key === 'Escape') {
