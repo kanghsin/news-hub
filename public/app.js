@@ -50,20 +50,19 @@
     quickLifeBtn: document.getElementById('quickLifeBtn'),
     trendingUpdatedText: document.getElementById('trendingUpdatedText'),
 
-    cntScopeAll: document.getElementById('cntScopeAll'),
-    cntScopeDomestic: document.getElementById('cntScopeDomestic'),
-    cntScopeIntl: document.getElementById('cntScopeIntl'),
-    cntFavCountries: document.getElementById('cntFavCountries'),
-
     daysSelect: document.getElementById('daysSelect'),
     sortSelect: document.getElementById('sortSelect'),
     regionPills: document.getElementById('regionPills'),
+    countryFilterGroup: document.getElementById('countryFilterGroup'),
+    countryFilterTitle: document.getElementById('countryFilterTitle'),
     countryPills: document.getElementById('countryPills'),
     publisherFilterGroup: document.getElementById('publisherFilterGroup'),
     publisherFilterTitle: document.getElementById('publisherFilterTitle'),
     publisherFilterHint: document.getElementById('publisherFilterHint'),
+    selectedCountryFavBtn: document.getElementById('selectedCountryFavBtn'),
     publisherPills: document.getElementById('publisherPills'),
     categoryPills: document.getElementById('categoryPills'),
+    lifeSubtopicGroup: document.getElementById('lifeSubtopicGroup'),
     lifeSubtopicPills: document.getElementById('lifeSubtopicPills'),
     activeFiltersBar: document.getElementById('activeFiltersBar'),
     activeFilterChips: document.getElementById('activeFilterChips'),
@@ -364,9 +363,9 @@
     }
 
     const params = new URLSearchParams();
-    if (state.scope === 'favorites') {
+    if (state.scope === 'favorites' && state.country === 'all') {
       params.set('favoritesOnly', '1');
-    } else if (state.scope !== 'all') {
+    } else if (state.scope !== 'all' && state.scope !== 'favorites') {
       params.set('scope', state.scope);
     }
     if (state.country !== 'all') params.set('country', state.country);
@@ -631,83 +630,131 @@
   // ==================== RENDER FILTERS ====================
   function renderFilters() {
     if (!state.meta) return;
-    const { categories, countries, domesticPublishers, favoriteCountries, facets } = state.meta;
+    const { countries, favoriteCountries, facets } = state.meta;
 
     const scopeMap = Object.fromEntries((facets.byScope || []).map((r) => [r.scope, Number(r.count)]));
     const domCount = scopeMap.domestic || 0;
     const intlCount = scopeMap.international || 0;
-    els.cntScopeAll.textContent = domCount + intlCount;
-    els.cntScopeDomestic.textContent = domCount;
-    els.cntScopeIntl.textContent = intlCount;
-    els.cntFavCountries.textContent = (favoriteCountries || []).length;
-
-    document.querySelectorAll('.scope-tab').forEach((btn) => {
-      btn.classList.toggle('active', btn.dataset.scope === state.scope);
-    });
+    const totalCount = domCount + intlCount;
 
     const regionCounts = Object.fromEntries((facets.byRegion || []).map((r) => [r.region, Number(r.count)]));
-    const regions = ['all', '台灣', '亞洲', '北美', '歐洲', '大洋洲', '全球'];
-    els.regionPills.innerHTML = regions
-      .map((reg) => {
-        const label = reg === 'all' ? '全部地區' : reg;
-        const cnt = reg === 'all' ? domCount + intlCount : regionCounts[reg] || 0;
-        return `
-          <button class="pill ${state.region === reg ? 'active' : ''}" data-region="${esc(reg)}">
-            <span>${esc(label)}</span>
-            <span class="pill-count">${cnt}</span>
-          </button>`;
-      })
-      .join('');
-
     const countryCounts = Object.fromEntries(
       (facets.byCountry || []).map((r) => [r.country_code, Number(r.count)])
     );
-    const favSet = new Set(favoriteCountries || []);
+    const favList = favoriteCountries || [];
+    const favSet = new Set(favList);
 
-    const visibleCountries = countries
-      .filter((c) => {
-        if (state.scope === 'domestic' && c.scope !== 'domestic') return false;
-        if (state.scope === 'international' && c.scope !== 'international') return false;
-        if (state.region !== 'all' && c.region !== state.region) return false;
-        return true;
-      })
-      .sort((a, b) => {
+    // Row 2: 地區選擇 — 全部地區、台灣、美國、全球、最愛國家 | 各洲（亞洲、北美、歐洲、大洋洲）
+    const isAllSelected =
+      state.scope === 'all' && state.region === 'all' && state.country === 'all';
+    const isTwDirect = state.country === 'TW' && state.region === 'all';
+    const isUsDirect = state.country === 'US' && state.region === 'all';
+    const isIntlDirect = state.country === 'INTL' && state.region === 'all';
+    const isFavActive = state.scope === 'favorites';
+
+    const CONTINENTS = [
+      { id: '亞洲', icon: '🌏', label: '亞洲' },
+      { id: '北美', icon: '🌎', label: '北美' },
+      { id: '歐洲', icon: '🌍', label: '歐洲' },
+      { id: '大洋洲', icon: '🦘', label: '大洋洲' },
+    ];
+
+    const shortcutHtml = `
+      <button class="pill ${isAllSelected ? 'active' : ''}" data-area-shortcut="all">
+        <span>🌐 全部地區</span>
+        <span class="pill-count">${totalCount}</span>
+      </button>
+      <button class="pill ${isTwDirect ? 'active' : ''}" data-area-shortcut="TW">
+        <span>🇹🇼 台灣</span>
+        <span class="pill-count">${countryCounts.TW || 0}</span>
+      </button>
+      <button class="pill ${isUsDirect ? 'active' : ''}" data-area-shortcut="US">
+        <span>🇺🇸 美國</span>
+        <span class="pill-count">${countryCounts.US || 0}</span>
+      </button>
+      <button class="pill ${isIntlDirect ? 'active' : ''}" data-area-shortcut="INTL">
+        <span>🌍 全球</span>
+        <span class="pill-count">${countryCounts.INTL || 0}</span>
+      </button>
+      <button class="pill fav-pill ${isFavActive ? 'active' : ''}" data-area-shortcut="favorites">
+        <span>⭐ 最愛國家</span>
+        <span class="pill-count">${favList.length}</span>
+      </button>
+      <span class="region-divider" aria-hidden="true"></span>
+    `;
+
+    const continentsHtml = CONTINENTS.map((cont) => {
+      const cnt = regionCounts[cont.id] || 0;
+      const isActive = state.region === cont.id;
+      return `
+        <button class="pill ${isActive ? 'active' : ''}" data-region="${esc(cont.id)}">
+          <span>${cont.icon} ${esc(cont.label)}</span>
+          <span class="pill-count">${cnt}</span>
+        </button>`;
+    }).join('');
+
+    els.regionPills.innerHTML = shortcutHtml + continentsHtml;
+
+    // Row 3: 國家選擇 — 僅在點選特定洲（亞洲/北美/歐洲/大洋洲）或「最愛國家」時展開
+    const showCountryBar = state.region !== 'all' || isFavActive;
+    els.countryFilterGroup.classList.toggle('hidden', !showCountryBar);
+
+    if (showCountryBar) {
+      let visibleCountries = [];
+      if (isFavActive) {
+        visibleCountries = countries.filter((c) => favSet.has(c.code));
+        els.countryFilterTitle.textContent = '⭐ 我的最愛國家';
+      } else {
+        visibleCountries = countries.filter((c) => c.region === state.region);
+        els.countryFilterTitle.textContent = `🏳️ ${state.region}國家選擇`;
+      }
+
+      visibleCountries.sort((a, b) => {
         const fa = favSet.has(a.code) ? 1 : 0;
         const fb = favSet.has(b.code) ? 1 : 0;
         if (fa !== fb) return fb - fa;
         return (countryCounts[b.code] || 0) - (countryCounts[a.code] || 0);
       });
 
-    const allCountryBtn = `
-      <button class="pill ${state.country === 'all' ? 'active' : ''}" data-country="all">
-        <span>全部國家</span>
-      </button>`;
+      if (isFavActive && visibleCountries.length === 0) {
+        els.countryPills.innerHTML =
+          '<span class="hint-text">尚未加入最愛國家。請先點選任一洲（如亞洲、北美、歐洲）或台灣／美國後點擊 ☆ 加入！</span>';
+      } else {
+        const allInRegionLabel = isFavActive ? '全部最愛國家' : `全部${state.region}`;
+        const allCountryBtn = `
+          <button class="pill ${state.country === 'all' ? 'active' : ''}" data-country="all">
+            <span>${esc(allInRegionLabel)}</span>
+          </button>`;
 
-    const countryChips = visibleCountries
-      .map((c) => {
-        const isFav = favSet.has(c.code);
-        const isActive = state.country === c.code;
-        const cnt = countryCounts[c.code] || 0;
-        return `
-          <div class="country-chip ${isFav ? 'is-favorite' : ''} ${isActive ? 'active' : ''}">
-            <button class="country-chip-main" data-country="${esc(c.code)}" title="篩選 ${esc(c.name)} 新聞">
-              <span>${c.flag}</span>
-              <span>${esc(c.name)}</span>
-              <span class="pill-count">${cnt}</span>
-            </button>
-            <button
-              class="country-star-btn ${isFav ? 'starred' : ''}"
-              data-fav-toggle="${esc(c.code)}"
-              title="${isFav ? '從最愛國家移除' : '加入最愛國家'}"
-              aria-label="${isFav ? '從最愛國家移除' : '加入最愛國家'}"
-            >${isFav ? '★' : '☆'}</button>
-          </div>`;
-      })
-      .join('');
+        const countryChips = visibleCountries
+          .map((c) => {
+            const isFav = favSet.has(c.code);
+            const isActive = state.country === c.code;
+            const cnt = countryCounts[c.code] || 0;
+            return `
+              <div class="country-chip ${isFav ? 'is-favorite' : ''} ${isActive ? 'active' : ''}">
+                <button class="country-chip-main" data-country="${esc(c.code)}" title="篩選 ${esc(c.name)} 新聞">
+                  <span>${c.flag}</span>
+                  <span>${esc(c.name)}</span>
+                  <span class="pill-count">${cnt}</span>
+                </button>
+                <button
+                  class="country-star-btn ${isFav ? 'starred' : ''}"
+                  data-fav-toggle="${esc(c.code)}"
+                  title="${isFav ? '從最愛國家移除' : '加入最愛國家'}"
+                  aria-label="${isFav ? '從最愛國家移除' : '加入最愛國家'}"
+                >${isFav ? '★' : '☆'}</button>
+              </div>`;
+          })
+          .join('');
 
-    els.countryPills.innerHTML = allCountryBtn + countryChips;
+        els.countryPills.innerHTML = allCountryBtn + countryChips;
+      }
+    } else {
+      els.countryPills.innerHTML = '';
+    }
 
-    // Dynamic Publisher Filter Bar matching the selected country / scope
+    // Row 4: 新聞媒體選擇 — 僅在選取特定國家（或最愛國家）時展開
     const publishersByCountry = state.meta.publishersByCountry || {};
     const facetPubRows = facets.byPublisherByCountry || [];
     const facetPubCountMap = new Map();
@@ -731,7 +778,6 @@
           count: facetPubCountMap.get(`${cc}::${p.id}`) || 0,
         });
       }
-      // Also include any historical publisher found in facets for this country
       for (const row of facetPubRows) {
         if (row.country_code === cc && !seen.has(row.publisher_id)) {
           seen.add(row.publisher_id);
@@ -759,30 +805,32 @@
       allPubCount = countryCounts[state.country] || 0;
       allPubLabel = `全部${cInfo.name}媒體`;
       els.publisherFilterTitle.textContent = `🏢 ${cInfo.flag} ${cInfo.name}新聞媒體`;
-      els.publisherFilterHint.textContent = `已顯示 ${cInfo.name} 的全部合作媒體，切換其他國家會自動顯示該國媒體`;
+      els.publisherFilterHint.textContent = `共 ${pubList.filter((p) => p.count > 0).length} 家媒體`;
       showPublisherBar = pubList.length > 0;
-    } else if (state.scope === 'domestic') {
-      pubList = buildCountryPublishers('TW');
-      allPubCount = domCount;
-      allPubLabel = '全部台灣單位';
-      els.publisherFilterTitle.textContent = '🏢 🇹🇼 台灣新聞發布單位';
-      els.publisherFilterHint.textContent = '依台灣各大新聞發布單位篩選';
-      showPublisherBar = pubList.length > 0;
-    } else if (state.scope === 'favorites') {
-      const favs = favoriteCountries || [];
-      showFlagPrefix = favs.length > 1;
-      for (const cc of favs) {
+
+      // Show inline favorite button for the selected country (super convenient for 台灣/美國 shortcuts!)
+      if (els.selectedCountryFavBtn) {
+        const isFav = favSet.has(state.country);
+        els.selectedCountryFavBtn.dataset.favToggle = state.country;
+        els.selectedCountryFavBtn.textContent = isFav ? '★ 已加入最愛國家' : '☆ 加入最愛國家';
+        els.selectedCountryFavBtn.classList.toggle('starred', isFav);
+        els.selectedCountryFavBtn.classList.remove('hidden');
+      }
+    } else if (isFavActive && favList.length > 0) {
+      showFlagPrefix = favList.length > 1;
+      for (const cc of favList) {
         pubList.push(...buildCountryPublishers(cc).filter((p) => p.count > 0));
         allPubCount += countryCounts[cc] || 0;
       }
       pubList.sort((a, b) => b.count - a.count);
       allPubLabel = '全部最愛國家媒體';
       els.publisherFilterTitle.textContent = '🏢 ⭐ 最愛國家新聞媒體';
-      els.publisherFilterHint.textContent = '顯示您加入「最愛國家」的所有新聞媒體';
-      showPublisherBar = favs.length > 0 && pubList.length > 0;
+      els.publisherFilterHint.textContent = '點選單一媒體進一步篩選';
+      showPublisherBar = pubList.length > 0;
+      if (els.selectedCountryFavBtn) els.selectedCountryFavBtn.classList.add('hidden');
     } else {
-      // When viewing All Countries / All Regions without selecting a specific country, hide publisher bar
       showPublisherBar = false;
+      if (els.selectedCountryFavBtn) els.selectedCountryFavBtn.classList.add('hidden');
     }
 
     els.publisherFilterGroup.classList.toggle('hidden', !showPublisherBar);
@@ -821,7 +869,6 @@
     const allTotal =
       typeof state.dynamicCategoryTotal === 'number' ? state.dynamicCategoryTotal : globalTotal;
 
-    // When a specific country/scope/publisher is active, sort categories by that selection's article count (keeping 'all' first)
     const isCountryOrSubFilter =
       state.country !== 'all' || state.scope !== 'all' || state.region !== 'all' || state.publisher !== 'all';
 
@@ -847,14 +894,17 @@
       })
       .join('');
 
+    // 生活面向專區：僅在點選「🌿 生活」類別時才顯示！
+    const showLifeSub = state.category === 'life';
+    if (els.lifeSubtopicGroup) {
+      els.lifeSubtopicGroup.classList.toggle('hidden', !showLifeSub);
+    }
+
     const lifeSubtopics = state.meta.lifeSubtopics || [];
-    if (els.lifeSubtopicPills && lifeSubtopics.length) {
+    if (showLifeSub && els.lifeSubtopicPills && lifeSubtopics.length) {
       els.lifeSubtopicPills.innerHTML = lifeSubtopics
         .map((sub) => {
-          const isActive =
-            sub.id === 'all'
-              ? state.category === 'life' && state.lifeSubtopic === 'all'
-              : state.lifeSubtopic === sub.id;
+          const isActive = state.lifeSubtopic === sub.id;
           return `
             <button class="pill ${isActive ? 'active' : ''}" data-life-subtopic="${esc(sub.id)}">
               <span>${sub.icon} ${esc(sub.label)}</span>
@@ -1391,9 +1441,16 @@
 
   document.querySelectorAll('[data-quick-scope]').forEach((btn) => {
     btn.addEventListener('click', () => {
-      state.scope = btn.dataset.quickScope;
-      state.country = 'all';
-      state.region = 'all';
+      const targetScope = btn.dataset.quickScope;
+      if (targetScope === 'domestic') {
+        state.scope = 'all';
+        state.region = 'all';
+        state.country = 'TW';
+      } else {
+        state.scope = 'international';
+        state.region = 'all';
+        state.country = 'all';
+      }
       state.publisher = 'all';
       state.page = 1;
       renderFilters();
@@ -1444,11 +1501,31 @@
       return;
     }
 
+    const areaShortcutBtn = e.target.closest('[data-area-shortcut]');
+    if (areaShortcutBtn) {
+      const val = areaShortcutBtn.dataset.areaShortcut;
+      state.region = 'all';
+      state.publisher = 'all';
+      if (val === 'all') {
+        state.scope = 'all';
+        state.country = 'all';
+      } else if (val === 'favorites') {
+        state.scope = 'favorites';
+        state.country = 'all';
+      } else {
+        state.scope = 'all';
+        state.country = val; // 'TW', 'US', 'INTL'
+      }
+      state.page = 1;
+      renderFilters();
+      fetchArticles();
+      return;
+    }
+
     const countryBtn = e.target.closest('[data-country]');
     if (countryBtn) {
       state.country = countryBtn.dataset.country;
       state.publisher = 'all';
-      if (state.scope === 'favorites') state.scope = 'all';
       state.page = 1;
       renderFilters();
       fetchArticles();
@@ -1458,12 +1535,9 @@
     const regionBtn = e.target.closest('[data-region]');
     if (regionBtn) {
       state.region = regionBtn.dataset.region;
+      state.scope = 'all';
       state.country = 'all';
       state.publisher = 'all';
-      if (state.region === 'all' && state.scope === 'domestic') {
-        state.scope = 'all';
-      }
-      if (state.scope === 'favorites') state.scope = 'all';
       state.page = 1;
       renderFilters();
       fetchArticles();

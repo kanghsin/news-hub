@@ -102,22 +102,22 @@
       </div>
     </section>
 
-    <!-- SECTION 2: 多維度篩選控制台 -->
+    <!-- SECTION 2: 精簡層級篩選控制台 -->
     <section class="filter-dock" id="filterDock" aria-label="新聞篩選">
-      <!-- Row 1: 範圍 Tabs + 時間範圍 + 排序 -->
+      <!-- Row 1 (最上方): 新聞種類分類（常駐顯示） + 時間與排序 -->
       <div class="filter-row top-controls">
-        <div class="scope-tabs" role="tablist">
-          <button class="scope-tab active" data-scope="all">🌐 全部新聞 <span class="count-pill" id="cntScopeAll">0</span></button>
-          <button class="scope-tab" data-scope="domestic">🇹🇼 國內新聞 <span class="count-pill" id="cntScopeDomestic">0</span></button>
-          <button class="scope-tab" data-scope="international">✈️ 國外新聞 <span class="count-pill" id="cntScopeIntl">0</span></button>
-          <button class="scope-tab fav-tab" data-scope="favorites">⭐ 最愛國家 <span class="count-pill" id="cntFavCountries">0</span></button>
+        <div class="category-bar-wrap">
+          <div class="filter-label compact-label">
+            <span>🏷️ 新聞類別</span>
+          </div>
+          <div class="category-pills" id="categoryPills"></div>
         </div>
 
         <div class="right-controls">
           <label class="select-wrap" title="新聞時間範圍（台灣最長21天，國外最長14天）">
             <span>📅</span>
             <select id="daysSelect">
-              <option value="21" selected>台灣 21 天 / 國外 14 天（完整）</option>
+              <option value="21" selected>台灣 21 天 / 國外 14 天</option>
               <option value="1">今日 (24 小時內)</option>
               <option value="3">近 3 天</option>
               <option value="7">近 7 天</option>
@@ -134,41 +134,43 @@
         </div>
       </div>
 
-      <!-- Row 2: 地區 & 國家篩選（含最愛國家星號） -->
+      <!-- Row 1b: 生活面向專區（僅點擊「生活」類別時顯示） -->
+      <div class="filter-group sub-panel hidden" id="lifeSubtopicGroup">
+        <div class="filter-label">
+          <span>🌿 生活面向專區</span>
+          <small class="hint-text">依美食旅遊、健康醫療、天氣交通、藝文娛樂、運動賽事、寵物居家消費細分</small>
+        </div>
+        <div class="category-pills" id="lifeSubtopicPills"></div>
+      </div>
+
+      <!-- Row 2: 地區選擇（全部地區、台灣、美國、全球、最愛國家 ｜ 各洲） -->
       <div class="filter-group">
         <div class="filter-label">
-          <span>🗺️ 地區與國家</span>
-          <small class="hint-text">點擊國家右側 ☆ 可加入「最愛國家」</small>
+          <span>🗺️ 地區選擇</span>
+          <small class="hint-text">點選各洲展開該洲國家，點選國家展開該國新聞媒體</small>
         </div>
         <div class="region-pills" id="regionPills"></div>
+      </div>
+
+      <!-- Row 3: 國家選擇（僅在點選特定洲或最愛國家時展開） -->
+      <div class="filter-group sub-panel hidden" id="countryFilterGroup">
+        <div class="filter-label">
+          <span id="countryFilterTitle">🏳️ 選擇國家</span>
+          <small class="hint-text">點擊國家右側 ☆ 可加入「最愛國家」</small>
+        </div>
         <div class="country-pills" id="countryPills"></div>
       </div>
 
-      <!-- Row 3: 動態國家新聞發布單位 / 媒體篩選（選擇特定國家或國內新聞時顯示） -->
-      <div class="filter-group hidden" id="publisherFilterGroup">
-        <div class="filter-label">
-          <span id="publisherFilterTitle">🏢 新聞媒體</span>
-          <small class="hint-text" id="publisherFilterHint"></small>
+      <!-- Row 4: 新聞媒體選擇（僅在選取特定國家或最愛國家時展開） -->
+      <div class="filter-group sub-panel hidden" id="publisherFilterGroup">
+        <div class="filter-label publisher-label-row">
+          <div class="publisher-label-left">
+            <span id="publisherFilterTitle">🏢 新聞媒體</span>
+            <small class="hint-text" id="publisherFilterHint"></small>
+          </div>
+          <button type="button" class="fav-inline-btn hidden" id="selectedCountryFavBtn"></button>
         </div>
         <div class="publisher-pills" id="publisherPills"></div>
-      </div>
-
-      <!-- Row 4: 新聞種類分類篩選 -->
-      <div class="filter-group">
-        <div class="filter-label">
-          <span>🏷️ 新聞種類分類</span>
-          <small class="hint-text">政治、股市、法條、生活、氣象、科技、社會、國際</small>
-        </div>
-        <div class="category-pills" id="categoryPills"></div>
-      </div>
-
-      <!-- Row 5: 生活面向細項篩選 -->
-      <div class="filter-group life-sub-group">
-        <div class="filter-label">
-          <span>🌿 生活面向專區</span>
-          <small class="hint-text">快速切入美食旅遊、健康醫療、天氣交通、藝文娛樂、運動賽事、寵物居家消費</small>
-        </div>
-        <div class="category-pills" id="lifeSubtopicPills"></div>
       </div>
 
       <!-- Active filter summary bar -->

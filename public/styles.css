@@ -839,7 +839,7 @@ a {
   background: var(--surface);
   border: 1px solid var(--border);
   border-radius: var(--radius-lg);
-  padding: 18px 20px;
+  padding: 18px 22px;
   box-shadow: var(--shadow-sm);
   display: flex;
   flex-direction: column;
@@ -848,12 +848,90 @@ a {
 
 .top-controls {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   justify-content: space-between;
-  gap: 12px;
+  gap: 14px;
   flex-wrap: wrap;
-  padding-bottom: 12px;
+  padding-bottom: 14px;
   border-bottom: 1px solid var(--border);
+}
+
+.category-bar-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  flex: 1;
+  min-width: 280px;
+}
+
+.compact-label {
+  margin-bottom: 0;
+}
+
+.sub-panel {
+  background: var(--surface-alt);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 12px 14px;
+  animation: fadeSlideDown 0.18s ease;
+}
+
+@keyframes fadeSlideDown {
+  from { opacity: 0; transform: translateY(-4px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+.region-divider {
+  width: 1px;
+  height: 22px;
+  background: var(--border-strong);
+  align-self: center;
+  margin: 0 4px;
+}
+
+.pill.fav-pill {
+  border-color: color-mix(in srgb, var(--gold) 55%, var(--border));
+  background: var(--gold-soft);
+}
+
+.pill.fav-pill.active {
+  background: var(--gold);
+  border-color: var(--gold);
+  color: #fff;
+}
+
+.publisher-label-row {
+  justify-content: space-between;
+  flex-wrap: wrap;
+}
+
+.publisher-label-left {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.fav-inline-btn {
+  padding: 4px 11px;
+  border-radius: 999px;
+  border: 1px solid var(--border-strong);
+  background: var(--surface);
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: var(--text-secondary);
+  transition: all 0.15s;
+}
+
+.fav-inline-btn:hover {
+  border-color: var(--gold);
+  color: var(--gold);
+}
+
+.fav-inline-btn.starred {
+  background: var(--gold-soft);
+  border-color: var(--gold);
+  color: var(--gold);
 }
 
 .scope-tabs {
