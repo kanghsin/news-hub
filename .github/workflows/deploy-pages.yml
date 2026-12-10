@@ -19,7 +19,7 @@ concurrency:
 
 jobs:
   build-and-deploy:
-    timeout-minutes: 6
+    timeout-minutes: 8
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
@@ -40,7 +40,7 @@ jobs:
       - name: Scrape domestic (21d) & international (14d) news with full text and build static site
         env:
           PREV_STORE_URL: https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}/data/articles-store.json
-          MAX_FULL_SCRAPE: '700'
+          MAX_FULL_SCRAPE: '850'
         run: npm run build:static
 
       - name: Setup GitHub Pages

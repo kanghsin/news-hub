@@ -22,6 +22,8 @@
     meta: null,
     status: null,
     staticArticles: [],
+    dynamicCategoryCounts: null,
+    dynamicCategoryTotal: null,
     lastKnownFinishAt: null,
     currentModalArticleId: null,
   };
@@ -244,7 +246,8 @@
     const favSet = new Set(state.meta?.favoriteCountries || []);
     const qLower = state.q.trim().toLowerCase();
 
-    let filtered = state.staticArticles.filter((a) => {
+    // First filter by scope, region, country, publisher, days, q (excluding category) so category pills reflect this exact selection!
+    const baseFiltered = state.staticArticles.filter((a) => {
       if (!isWithinDaysWindow(a, state.days)) return false;
       if (state.scope === 'favorites') {
         if (!favSet.has(a.country_code)) return false;
@@ -253,6 +256,20 @@
       }
       if (state.country !== 'all' && a.country_code !== state.country) return false;
       if (state.region !== 'all' && a.region !== state.region) return false;
+      if (state.publisher !== 'all' && a.publisher_id !== state.publisher) return false;
+      if (qLower) {
+        const hay = `${a.title} ${a.summary || ''} ${a.publisher_name || ''} ${a.country_name || ''}`.toLowerCase();
+        if (!hay.includes(qLower)) return false;
+      }
+      return true;
+    });
+
+    const catCounts = {};
+    for (const a of baseFiltered) {
+      catCounts[a.category] = (catCounts[a.category] || 0) + 1;
+    }
+
+    let filtered = baseFiltered.filter((a) => {
       if (state.category !== 'all' && a.category !== state.category) return false;
       if (state.lifeSubtopic !== 'all') {
         const sub = (state.meta?.lifeSubtopics || []).find((s) => s.id === state.lifeSubtopic);
@@ -260,11 +277,6 @@
           const hayLife = `${a.title} ${a.summary || ''}`.toLowerCase();
           if (!sub.keywords.some((kw) => hayLife.includes(kw.toLowerCase()))) return false;
         }
-      }
-      if (state.publisher !== 'all' && a.publisher_id !== state.publisher) return false;
-      if (qLower) {
-        const hay = `${a.title} ${a.summary || ''} ${a.publisher_name || ''} ${a.country_name || ''}`.toLowerCase();
-        if (!hay.includes(qLower)) return false;
       }
       return true;
     });
@@ -280,7 +292,15 @@
     const offset = (state.page - 1) * state.limit;
     const items = filtered.slice(offset, offset + state.limit);
 
-    return { items, total, page: state.page, limit: state.limit, totalPages };
+    return {
+      items,
+      total,
+      page: state.page,
+      limit: state.limit,
+      totalPages,
+      categoryCounts: catCounts,
+      categoryTotal: baseFiltered.length,
+    };
   }
 
   // ==================== API / DATA FETCHERS ====================
@@ -335,6 +355,9 @@
   async function fetchArticles() {
     if (IS_STATIC) {
       const data = queryStaticArticles();
+      state.dynamicCategoryCounts = data.categoryCounts;
+      state.dynamicCategoryTotal = data.categoryTotal;
+      renderCategoryPills();
       renderArticles(data);
       renderActiveFilterChips();
       return;
@@ -360,6 +383,11 @@
     const res = await fetch(`/api/articles?${params.toString()}`);
     if (!res.ok) return;
     const data = await res.json();
+    if (data.categoryCounts) {
+      state.dynamicCategoryCounts = data.categoryCounts;
+      state.dynamicCategoryTotal = data.categoryTotal;
+      renderCategoryPills();
+    }
     renderArticles(data);
     renderActiveFilterChips();
   }
@@ -777,14 +805,42 @@
       els.publisherPills.innerHTML = '';
     }
 
-    const catCounts = Object.fromEntries(
+    renderCategoryPills();
+  }
+
+  function renderCategoryPills() {
+    if (!state.meta) return;
+    const { categories, facets } = state.meta;
+    const scopeMap = Object.fromEntries((facets.byScope || []).map((r) => [r.scope, Number(r.count)]));
+    const globalTotal = (scopeMap.domestic || 0) + (scopeMap.international || 0);
+    const fallbackCatCounts = Object.fromEntries(
       (facets.byCategory || []).map((r) => [r.category, Number(r.count)])
     );
-    els.categoryPills.innerHTML = categories
+
+    const catCounts = state.dynamicCategoryCounts || fallbackCatCounts;
+    const allTotal =
+      typeof state.dynamicCategoryTotal === 'number' ? state.dynamicCategoryTotal : globalTotal;
+
+    // When a specific country/scope/publisher is active, sort categories by that selection's article count (keeping 'all' first)
+    const isCountryOrSubFilter =
+      state.country !== 'all' || state.scope !== 'all' || state.region !== 'all' || state.publisher !== 'all';
+
+    const orderedCategories = isCountryOrSubFilter
+      ? [
+          categories[0],
+          ...categories
+            .slice(1)
+            .slice()
+            .sort((a, b) => (catCounts[b.id] || 0) - (catCounts[a.id] || 0)),
+        ]
+      : categories;
+
+    els.categoryPills.innerHTML = orderedCategories
       .map((cat) => {
-        const cnt = cat.id === 'all' ? domCount + intlCount : catCounts[cat.id] || 0;
+        const cnt = cat.id === 'all' ? allTotal : catCounts[cat.id] || 0;
+        const dimStyle = cat.id !== 'all' && cnt === 0 && state.category !== cat.id ? ' style="opacity:0.48;"' : '';
         return `
-          <button class="pill ${state.category === cat.id ? 'active' : ''}" data-category="${esc(cat.id)}">
+          <button class="pill ${state.category === cat.id ? 'active' : ''}" data-category="${esc(cat.id)}"${dimStyle}>
             <span>${cat.icon} ${esc(cat.label)}</span>
             <span class="pill-count">${cnt}</span>
           </button>`;

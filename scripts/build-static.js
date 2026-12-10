@@ -122,8 +122,8 @@ async function main() {
   await hydrateFromPreviousStore();
 
   if (!skipScrape) {
-    const maxFull = Number(process.env.MAX_FULL_SCRAPE || 700);
-    await runScrapeCycle('github-actions', { maxFullScrape: maxFull, concurrency: 28, budgetMs: 165000 });
+    const maxFull = Number(process.env.MAX_FULL_SCRAPE || 850);
+    await runScrapeCycle('github-actions', { maxFullScrape: maxFull, concurrency: 32, budgetMs: 190000 });
   } else {
     pruneExpired();
   }
@@ -146,7 +146,7 @@ async function main() {
   fs.copyFileSync(path.join(PUBLIC_DIR, 'app.js'), path.join(DIST_DIR, 'app.js'));
   fs.writeFileSync(path.join(DIST_DIR, '.nojekyll'), '', 'utf8');
 
-  // Query all active articles (Taiwan 21 days, International 14 days — prioritize Taiwan so it's never truncated)
+  // Query all active articles (Taiwan 21 days, International 14 days)
   const { domCutoff, intlCutoff } = getCutoffPair(DOMESTIC_RETENTION_DAYS);
   const allRows = db
     .prepare(
@@ -154,7 +154,7 @@ async function main() {
        WHERE (scope = 'domestic' AND published_at >= ?)
           OR (scope != 'domestic' AND published_at >= ?)
        ORDER BY published_at DESC
-       LIMIT 5000`
+       LIMIT 6500`
     )
     .all(domCutoff, intlCutoff);
 

@@ -219,6 +219,9 @@ function queryArticles(opts = {}) {
     params.push(region);
   }
 
+  const whereWithoutCategory = [...where];
+  const paramsWithoutCategory = [...params];
+
   if (category && category !== 'all') {
     where.push('category = ?');
     params.push(category);
@@ -239,15 +242,21 @@ function queryArticles(opts = {}) {
   if (publisher && publisher !== 'all') {
     where.push('publisher_id = ?');
     params.push(publisher);
+    whereWithoutCategory.push('publisher_id = ?');
+    paramsWithoutCategory.push(publisher);
   }
 
   if (q && q.trim()) {
     const like = `%${q.trim()}%`;
-    where.push('(title LIKE ? OR summary LIKE ? OR content_text LIKE ? OR publisher_name LIKE ?)');
+    const qClause = '(title LIKE ? OR summary LIKE ? OR content_text LIKE ? OR publisher_name LIKE ?)';
+    where.push(qClause);
     params.push(like, like, like, like);
+    whereWithoutCategory.push(qClause);
+    paramsWithoutCategory.push(like, like, like, like);
   }
 
   const whereSql = where.join(' AND ');
+  const whereNoCatSql = whereWithoutCategory.join(' AND ');
   const orderSql = sort === 'trending'
     ? 'trend_score DESC, published_at DESC'
     : 'published_at DESC';
@@ -258,6 +267,12 @@ function queryArticles(opts = {}) {
 
   const countRow = db.prepare(`SELECT COUNT(*) as cnt FROM articles WHERE ${whereSql}`).get(...params);
   const total = Number(countRow ? countRow.cnt : 0);
+
+  const catFacetRows = db
+    .prepare(`SELECT category, COUNT(*) as count FROM articles WHERE ${whereNoCatSql} GROUP BY category`)
+    .all(...paramsWithoutCategory);
+  const categoryCounts = Object.fromEntries(catFacetRows.map((r) => [r.category, Number(r.count)]));
+  const categoryTotal = catFacetRows.reduce((acc, r) => acc + Number(r.count), 0);
 
   const rows = db.prepare(`
     SELECT id, url, title, summary, cover_image, images_json, scope, country_code, country_name,
@@ -290,6 +305,8 @@ function queryArticles(opts = {}) {
     page: safePage,
     limit: safeLimit,
     totalPages: Math.ceil(total / safeLimit),
+    categoryCounts,
+    categoryTotal,
   };
 }
 
