@@ -110,12 +110,15 @@ async function main() {
   fs.rmSync(DIST_DIR, { recursive: true, force: true });
   fs.mkdirSync(ARTICLES_OUT_DIR, { recursive: true });
 
-  // Copy public assets and inject static flag into index.html
+  // Copy public assets and inject static flag + cache-busting query params into index.html
+  const buildVer = Date.now();
   const indexHtml = fs.readFileSync(path.join(PUBLIC_DIR, 'index.html'), 'utf8');
-  const staticIndexHtml = indexHtml.replace(
-    '<script src="./app.js"></script>',
-    '<script>window.__NEWS_HUB_STATIC__ = true;</script>\n  <script src="./app.js"></script>'
-  );
+  const staticIndexHtml = indexHtml
+    .replace('href="./styles.css"', `href="./styles.css?v=${buildVer}"`)
+    .replace(
+      '<script src="./app.js"></script>',
+      `<script>window.__NEWS_HUB_STATIC__ = true;</script>\n  <script src="./app.js?v=${buildVer}"></script>`
+    );
   fs.writeFileSync(path.join(DIST_DIR, 'index.html'), staticIndexHtml, 'utf8');
   fs.copyFileSync(path.join(PUBLIC_DIR, 'styles.css'), path.join(DIST_DIR, 'styles.css'));
   fs.copyFileSync(path.join(PUBLIC_DIR, 'app.js'), path.join(DIST_DIR, 'app.js'));
