@@ -157,21 +157,25 @@ function computeTrendingFromRows(rows, persist = false) {
 }
 
 function isChineseNewsTitle(title = '') {
-  // Has at least 4 CJK ideographs and does NOT contain Japanese kana (Hiragana/Katakana)
+  // Strictly Chinese: >= 4 CJK ideographs, NO Japanese kana, NO Korean Hangul
   const cjk = (title.match(/[\u4e00-\u9fff]/g) || []).length;
   const hasKana = /[\u3040-\u30ff]/.test(title);
-  return cjk >= 4 && !hasKana;
+  const hasHangul = /[\uac00-\ud7af]/.test(title);
+  return cjk >= 4 && !hasKana && !hasHangul;
 }
 
 function computeTrendingForScope(scope, persist = false) {
   const rows = getRecentForTrending(scope, 48);
   if (scope === 'international') {
-    const zhRows = rows.filter((r) => isChineseNewsTitle(r.title));
-    // Prioritize Chinese-language international news for 國外趨勢新聞 so topics & headlines are easy to read in Chinese
-    if (zhRows.length >= 8) {
+    let zhRows = rows.filter((r) => isChineseNewsTitle(r.title));
+    // If 48h had few Chinese international articles, look back up to 7 days for Chinese reports first
+    if (zhRows.length < 8) {
+      const weekRows = getRecentForTrending(scope, 168);
+      zhRows = weekRows.filter((r) => isChineseNewsTitle(r.title));
+    }
+    if (zhRows.length >= 3) {
       const zhResult = computeTrendingFromRows(zhRows, persist);
       if (persist) {
-        // Also score remaining non-Chinese international articles for general sorting
         computeTrendingFromRows(rows.filter((r) => !isChineseNewsTitle(r.title)), true);
       }
       return zhResult;

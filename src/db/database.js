@@ -374,7 +374,7 @@ function getRecentForTrending(scope, hours = 48) {
     FROM articles
     WHERE scope = ? AND published_at >= ?
     ORDER BY published_at DESC
-    LIMIT 300
+    LIMIT 2500
   `).all(scope, since);
 
   if (rows.length < 10) {
@@ -386,7 +386,7 @@ function getRecentForTrending(scope, hours = 48) {
       FROM articles
       WHERE scope = ? AND published_at >= ?
       ORDER BY published_at DESC
-      LIMIT 300
+      LIMIT 2500
     `).all(scope, fallbackSince);
   }
   return rows;
