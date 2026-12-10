@@ -1568,8 +1568,7 @@ a {
   position: fixed;
   inset: 0;
   z-index: 100;
-  background: rgba(10, 14, 23, 0.68);
-  backdrop-filter: blur(5px);
+  background: rgba(10, 14, 23, 0.72);
   display: flex;
   justify-content: center;
   align-items: flex-start;

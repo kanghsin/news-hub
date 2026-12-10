@@ -9,6 +9,24 @@
   const DEFAULT_COUNTRY_KEY = 'news_hub_default_country';
   const SKIP_WELCOME_KEY = 'news_hub_skip_country_welcome';
 
+  // Built-in instant country list so welcome modal opens at 0ms before network data finishes
+  const PRESET_COUNTRIES = [
+    { code: 'TW', name: '台灣', flag: '🇹🇼', region: '台灣', scope: 'domestic' },
+    { code: 'US', name: '美國', flag: '🇺🇸', region: '北美', scope: 'international' },
+    { code: 'CA', name: '加拿大', flag: '🇨🇦', region: '北美', scope: 'international' },
+    { code: 'JP', name: '日本', flag: '🇯🇵', region: '亞洲', scope: 'international' },
+    { code: 'KR', name: '韓國', flag: '🇰🇷', region: '亞洲', scope: 'international' },
+    { code: 'HK', name: '香港', flag: '🇭🇰', region: '亞洲', scope: 'international' },
+    { code: 'SG', name: '新加坡', flag: '🇸🇬', region: '亞洲', scope: 'international' },
+    { code: 'MY', name: '馬來西亞', flag: '🇲🇾', region: '亞洲', scope: 'international' },
+    { code: 'IN', name: '印度', flag: '🇮🇳', region: '亞洲', scope: 'international' },
+    { code: 'UK', name: '英國', flag: '🇬🇧', region: '歐洲', scope: 'international' },
+    { code: 'DE', name: '德國', flag: '🇩🇪', region: '歐洲', scope: 'international' },
+    { code: 'FR', name: '法國', flag: '🇫🇷', region: '歐洲', scope: 'international' },
+    { code: 'AU', name: '澳洲', flag: '🇦🇺', region: '大洋洲', scope: 'international' },
+    { code: 'INTL', name: '全球綜合', flag: '🌍', region: '全球', scope: 'international' },
+  ];
+
   const state = {
     scope: 'all', // 'all' | 'domestic' | 'international' | 'favorites'
     region: 'all',
@@ -166,7 +184,7 @@
   }
 
   function getCountryInfo(code) {
-    const list = state.meta?.countries || [];
+    const list = state.meta?.countries || PRESET_COUNTRIES;
     return list.find((c) => c.code === code) || { code, name: code, flag: '🌐', region: '全球' };
   }
 
@@ -1351,32 +1369,34 @@
   }
 
   function renderWelcomeCountryGrid() {
-    if (!els.welcomeCountryGrid || !state.meta) return;
-    const countries = state.meta.countries || [];
-    const facets = state.meta.facets || {};
-    const countryCounts = Object.fromEntries(
-      (facets.byCountry || []).map((r) => [r.country_code, Number(r.count)])
-    );
-    const totalAll = Object.values(countryCounts).reduce((s, n) => s + n, 0);
+    if (!els.welcomeCountryGrid) return;
+    const countries = state.meta?.countries || PRESET_COUNTRIES;
+    const facets = state.meta?.facets || null;
+    const countryCounts = facets
+      ? Object.fromEntries((facets.byCountry || []).map((r) => [r.country_code, Number(r.count)]))
+      : null;
+    const totalAll = countryCounts
+      ? Object.values(countryCounts).reduce((s, n) => s + n, 0)
+      : null;
     const savedDefault = localStorage.getItem(DEFAULT_COUNTRY_KEY) || state.country || 'all';
 
     const allCard = `
       <button type="button" class="welcome-country-card all-card ${savedDefault === 'all' ? 'active' : ''}" data-welcome-country="all">
         <span class="welcome-flag">🌐</span>
         <span class="welcome-name">全部國家（國內外一次瀏覽）</span>
-        <span class="welcome-count">共 ${totalAll.toLocaleString()} 篇</span>
+        <span class="welcome-count">${totalAll !== null ? `共 ${totalAll.toLocaleString()} 篇` : '國內外完整收錄'}</span>
       </button>
     `;
 
     const countryCards = countries
       .map((c) => {
-        const cnt = countryCounts[c.code] || 0;
+        const cnt = countryCounts ? countryCounts[c.code] || 0 : null;
         const isActive = savedDefault === c.code;
         return `
           <button type="button" class="welcome-country-card ${isActive ? 'active' : ''}" data-welcome-country="${esc(c.code)}">
             <span class="welcome-flag">${c.flag}</span>
             <span class="welcome-name">${esc(c.name)}</span>
-            <span class="welcome-count">${cnt.toLocaleString()} 篇新聞</span>
+            <span class="welcome-count">${cnt !== null ? `${cnt.toLocaleString()} 篇新聞` : '點擊優先瀏覽'}</span>
           </button>`;
       })
       .join('');
@@ -1417,8 +1437,10 @@
 
     applyDefaultCountrySelection(code);
     closeCountryWelcomeModal();
-    renderFilters();
-    fetchArticles();
+    if (state.meta) {
+      renderFilters();
+      fetchArticles();
+    }
 
     if (code === 'all') {
       showToast('已預設顯示全部國家新聞');
@@ -1911,23 +1933,29 @@
   async function init() {
     initTheme();
     initTrendingCollapseState();
-    await Promise.all([fetchMeta(), fetchTrending()]);
 
     const savedCountry = localStorage.getItem(DEFAULT_COUNTRY_KEY);
     const skipWelcome = localStorage.getItem(SKIP_WELCOME_KEY) === '1';
 
-    if (savedCountry && skipWelcome) {
+    if (savedCountry) {
       applyDefaultCountrySelection(savedCountry);
-      renderFilters();
-      await fetchArticles();
-    } else {
-      if (savedCountry) {
-        applyDefaultCountrySelection(savedCountry);
-        renderFilters();
-      }
-      await fetchArticles();
+    }
+
+    // Pop up the country picker IMMEDIATELY at 0ms before waiting on network fetches!
+    if (!(savedCountry && skipWelcome)) {
       openCountryWelcomeModal();
     }
+
+    // Load data in parallel in the background while user sees/picks their country
+    await Promise.all([fetchMeta(), fetchTrending()]);
+
+    // Refresh article counts inside the welcome modal if it's still open
+    if (els.countryWelcomeModal && !els.countryWelcomeModal.classList.contains('hidden')) {
+      renderWelcomeCountryGrid();
+    }
+
+    renderFilters();
+    await fetchArticles();
 
     setInterval(updateCountdownText, 1000);
     setInterval(pollStatus, IS_STATIC ? 30000 : 6000);
