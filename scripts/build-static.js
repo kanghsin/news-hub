@@ -156,22 +156,6 @@ async function main() {
   // Clean and prepare dist/
   fs.rmSync(DIST_DIR, { recursive: true, force: true });
   fs.mkdirSync(CHUNKS_OUT_DIR, { recursive: true });
-
-  // Inline styles.css directly into index.html (eliminates render-blocking CSS request & cold CDN misses!)
-  // and use content-hash ?v=<hash> for app.js so browser & CDN keep app.js cached across 5-min data updates.
-  const indexHtml = fs.readFileSync(path.join(PUBLIC_DIR, 'index.html'), 'utf8');
-  const stylesCss = fs.readFileSync(path.join(PUBLIC_DIR, 'styles.css'), 'utf8');
-  const appJsBuf = fs.readFileSync(path.join(PUBLIC_DIR, 'app.js'));
-  const appHash = crypto.createHash('sha256').update(appJsBuf).digest('hex').slice(0, 10);
-
-  const staticIndexHtml = indexHtml
-    .replace('<link rel="stylesheet" href="./styles.css" />', `<style>${stylesCss}</style>`)
-    .replace(
-      '<script src="./app.js"></script>',
-      `<script>window.__NEWS_HUB_STATIC__ = true;</script>\n  <script src="./app.js?v=${appHash}" defer></script>`
-    );
-  fs.writeFileSync(path.join(DIST_DIR, 'index.html'), staticIndexHtml, 'utf8');
-  fs.writeFileSync(path.join(DIST_DIR, 'app.js'), appJsBuf);
   fs.writeFileSync(path.join(DIST_DIR, '.nojekyll'), '', 'utf8');
 
   // Query all active articles (Taiwan 21 days, International 14 days)
@@ -312,6 +296,47 @@ async function main() {
     for (const art of bucket?.topArticles || []) addHot(art.id);
   }
 
+  // 3. Inline styles.css + app.js + initial boot payload (meta + trending + top 140 articles + top 36 full bodies)
+  // directly into dist/index.html so the ENTIRE homepage & top articles load in ONE SINGLE ~110KB gzipped HTTP request (<1s)!
+  const inlineHot = {};
+  const addInlineHot = (id) => {
+    if (!id || inlineHot[id]) return;
+    const entry = fullById.get(id);
+    if (entry) inlineHot[id] = entry;
+  };
+  for (const bucket of [trending.domestic, trending.international]) {
+    for (const art of (bucket?.topArticles || []).slice(0, 8)) addInlineHot(art.id);
+  }
+  for (const item of initialItems.slice(0, 24)) addInlineHot(item.id);
+  for (const item of initialItems.filter((i) => i.country_code === 'TW').slice(0, 16)) addInlineHot(item.id);
+
+  const safeJsonForScript = (obj) =>
+    JSON.stringify(obj)
+      .replace(/</g, '\\u003c')
+      .replace(/>/g, '\\u003e')
+      .replace(/&/g, '\\u0026')
+      .replace(/\u2028/g, '\\u2028')
+      .replace(/\u2029/g, '\\u2029');
+
+  const bootPayload = {
+    meta,
+    trending,
+    initialArticles: initialItems,
+    inlineHot,
+  };
+
+  const indexHtml = fs.readFileSync(path.join(PUBLIC_DIR, 'index.html'), 'utf8');
+  const stylesCss = fs.readFileSync(path.join(PUBLIC_DIR, 'styles.css'), 'utf8');
+  const appJs = fs.readFileSync(path.join(PUBLIC_DIR, 'app.js'), 'utf8').replace(/<\/script>/gi, '<\\/script>');
+
+  const staticIndexHtml = indexHtml
+    .replace('<link rel="stylesheet" href="./styles.css" />', `<style>${stylesCss}</style>`)
+    .replace(
+      '<script src="./app.js"></script>',
+      `<script>window.__NEWS_HUB_STATIC__ = true; window.__NEWS_HUB_BOOT__ = ${safeJsonForScript(bootPayload)};</script>\n  <script>${appJs}</script>`
+    );
+
+  fs.writeFileSync(path.join(DIST_DIR, 'index.html'), staticIndexHtml, 'utf8');
   fs.writeFileSync(path.join(DATA_OUT_DIR, 'meta.json'), JSON.stringify(meta), 'utf8');
   fs.writeFileSync(path.join(DATA_OUT_DIR, 'trending.json'), JSON.stringify(trending), 'utf8');
   fs.writeFileSync(path.join(DATA_OUT_DIR, 'articles-initial.json'), JSON.stringify(initialItems), 'utf8');
@@ -320,7 +345,7 @@ async function main() {
   fs.writeFileSync(path.join(DATA_OUT_DIR, 'articles-store.json'), JSON.stringify(storeRows), 'utf8');
 
   console.log(
-    `[BuildStatic] Done! Exported ${listItems.length} articles (initial: ${initialItems.length}, chunks: ${chunks.length}, hot: ${Object.keys(hotBundle).length}, full-scraped: ${listItems.filter((a) => a.full_scraped === 1).length}) to dist/`
+    `[BuildStatic] Done! Exported ${listItems.length} articles (initial: ${initialItems.length}, inlineHot: ${Object.keys(inlineHot).length}, chunks: ${chunks.length}, hot: ${Object.keys(hotBundle).length}, htmlKB: ${Math.round(staticIndexHtml.length / 1024)}, full-scraped: ${listItems.filter((a) => a.full_scraped === 1).length}) to dist/`
   );
   process.exit(0);
 }

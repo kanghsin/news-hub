@@ -380,14 +380,31 @@
     }
   }
 
+  // Fast fetch with auto-retry on GitHub Pages Fastly cold-miss stalls (>2.8s)
+  async function fastFetchJson(url, timeoutMs = 2800, retries = 2) {
+    for (let attempt = 0; attempt <= retries; attempt++) {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), timeoutMs);
+      try {
+        const res = await fetch(url, { signal: controller.signal });
+        clearTimeout(timer);
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        return await res.json();
+      } catch (err) {
+        clearTimeout(timer);
+        if (attempt === retries) throw err;
+      }
+    }
+    return null;
+  }
+
   async function loadChunk(chunkKey, bustCache = false) {
     if (!IS_STATIC) return;
     if (!bustCache && loadedChunks.has(chunkKey)) return;
     if (!bustCache && inFlightChunks.has(chunkKey)) return inFlightChunks.get(chunkKey);
 
     const qs = bustCache ? `?t=${Date.now()}` : '';
-    const p = fetch(`./data/chunks/${chunkKey}.json${qs}`)
-      .then((res) => (res.ok ? res.json() : null))
+    const p = fastFetchJson(`./data/chunks/${chunkKey}.json${qs}`, 2800, 2)
       .then((bundle) => {
         if (bundle) {
           hydrateChunkIntoCache(bundle);
@@ -523,21 +540,19 @@
       }
 
       // STAGE 1 (~35KB gzipped): fetch meta + lightweight initial ~220 newest/per-country articles for <0.5s first paint!
-      const [metaRes, initRes] = await Promise.all([
-        fetch(`./data/meta.json${qs}`),
-        fetch(`./data/articles-initial.json${qs}`),
+      const [meta, initArticles] = await Promise.all([
+        fastFetchJson(`./data/meta.json${qs}`, 3200, 2),
+        fastFetchJson(`./data/articles-initial.json${qs}`, 3200, 2),
       ]);
-      if (!metaRes.ok || !initRes.ok) return;
-      const [meta, initArticles] = await Promise.all([metaRes.json(), initRes.json()]);
+      if (!meta || !Array.isArray(initArticles)) return;
 
-      applyStaticMetaAndArticles(meta, Array.isArray(initArticles) ? initArticles : [], false);
+      applyStaticMetaAndArticles(meta, initArticles, false);
       writeSwrJson('./data/meta.json', meta);
       writeSwrJson('./data/articles-initial.json', initArticles);
 
       // STAGE 2 (Silent Background): preload hot full-articles chunk (0ms click!) + full 6,500 article index
       loadChunk('hot', bustCache);
-      fullArticlesPromise = fetch(`./data/articles.json${qs}`)
-        .then((r) => (r.ok ? r.json() : null))
+      fullArticlesPromise = fastFetchJson(`./data/articles.json${qs}`, 8000, 1)
         .then((fullArticles) => {
           if (!Array.isArray(fullArticles) || !fullArticles.length) return;
           applyStaticMetaAndArticles(state.meta || meta, fullArticles, true);
@@ -2236,30 +2251,48 @@
       openCountryWelcomeModal();
     }
 
-    // Instant <100ms paint from local Cache API on repeat visits (Stale-While-Revalidate)
-    if (IS_STATIC) {
-      const [cachedMeta, cachedInit, cachedTrend] = await Promise.all([
-        readSwrJson('./data/meta.json'),
-        readSwrJson('./data/articles-initial.json'),
-        readSwrJson('./data/trending.json'),
-      ]);
-      if (cachedMeta && Array.isArray(cachedInit) && cachedInit.length) {
-        applyStaticMetaAndArticles(cachedMeta, cachedInit, false);
-        if (cachedTrend) {
-          renderTrendingPanel('domestic', cachedTrend.domestic, els.domesticHotTopics, els.domesticTrendingList);
-          renderTrendingPanel('international', cachedTrend.international, els.intlHotTopics, els.intlTrendingList);
-        }
-        fetchArticles();
-        if (els.countryWelcomeModal && !els.countryWelcomeModal.classList.contains('hidden')) {
-          renderWelcomeCountryGrid();
+    // 0ms ZERO-REQUEST BOOT from inline payload embedded directly inside index.html!
+    const inlineBoot = IS_STATIC && window.__NEWS_HUB_BOOT__;
+    if (inlineBoot && inlineBoot.meta && Array.isArray(inlineBoot.initialArticles)) {
+      applyStaticMetaAndArticles(inlineBoot.meta, inlineBoot.initialArticles, false);
+      if (inlineBoot.inlineHot) {
+        hydrateChunkIntoCache(inlineBoot.inlineHot);
+      }
+      if (inlineBoot.trending) {
+        renderTrendingPanel('domestic', inlineBoot.trending.domestic, els.domesticHotTopics, els.domesticTrendingList);
+        renderTrendingPanel('international', inlineBoot.trending.international, els.intlHotTopics, els.intlTrendingList);
+        if (inlineBoot.trending.updatedAt) {
+          els.trendingUpdatedText.textContent = `跨媒體重要話題分析 · 更新於 ${new Date(inlineBoot.trending.updatedAt).toLocaleTimeString('zh-TW', { hour: '2-digit', minute: '2-digit' })}`;
         }
       }
+      if (els.countryWelcomeModal && !els.countryWelcomeModal.classList.contains('hidden')) {
+        renderWelcomeCountryGrid();
+      }
+      renderFilters();
+      fetchArticles();
+
+      // Silently hydrate remaining full index & hot chunk in the background (user already sees full page at 0ms!)
+      loadChunk('hot', false);
+      fullArticlesPromise = fastFetchJson('./data/articles.json', 8000, 1)
+        .then((fullArticles) => {
+          if (!Array.isArray(fullArticles) || !fullArticles.length) return;
+          applyStaticMetaAndArticles(state.meta || inlineBoot.meta, fullArticles, true);
+          for (const [id, cached] of articleCache.entries()) {
+            const m = state.staticArticlesById.get(id);
+            if (m) articleCache.set(id, { ...m, ...cached, title: m.title, url: m.url });
+          }
+          fetchArticles();
+        })
+        .catch(() => {});
+
+      setInterval(updateCountdownText, 1000);
+      setInterval(pollStatus, 30000);
+      return;
     }
 
-    // Fetch fresh Stage-1 data (~35KB gzipped total) in parallel and refresh UI seamlessly
+    // Fallback for local Express server mode
     await Promise.all([fetchMeta(), fetchTrending()]);
 
-    // Refresh article counts inside the welcome modal if it's still open
     if (els.countryWelcomeModal && !els.countryWelcomeModal.classList.contains('hidden')) {
       renderWelcomeCountryGrid();
     }
