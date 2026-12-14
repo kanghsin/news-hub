@@ -48,6 +48,22 @@
     dynamicCategoryTotal: null,
     lastKnownFinishAt: null,
     currentModalArticleId: null,
+    appMode: 'general', // 'general' | 'acg'
+  };
+
+  const acgState = {
+    loaded: false,
+    loading: false,
+    meta: null,
+    articles: [],
+    articlesById: new Map(),
+    category: 'all',
+    region: 'all',
+    publisher: 'all',
+    q: '',
+    sort: 'latest',
+    page: 1,
+    limit: 24,
   };
 
   const els = {
@@ -138,6 +154,34 @@
     mobileRefreshBtn: document.getElementById('mobileRefreshBtn'),
     backToTopBtn: document.getElementById('backToTopBtn'),
     toastContainer: document.getElementById('toastContainer'),
+
+    // Mode Switcher & ACG Mode elements
+    modeSwitcher: document.getElementById('modeSwitcher'),
+    filterDock: document.getElementById('filterDock'),
+    acgModeRoot: document.getElementById('acgModeRoot'),
+    acgTotalPill: document.getElementById('acgTotalPill'),
+    acgTrendingSection: document.getElementById('acgTrendingSection'),
+    acgTrendingHeader: document.getElementById('acgTrendingHeader'),
+    acgTrendingToggleBtn: document.getElementById('acgTrendingToggleBtn'),
+    acgHotTopics: document.getElementById('acgHotTopics'),
+    acgTrendingList: document.getElementById('acgTrendingList'),
+    acgSocialSection: document.getElementById('acgSocialSection'),
+    acgSocialHeader: document.getElementById('acgSocialHeader'),
+    acgSocialToggleBtn: document.getElementById('acgSocialToggleBtn'),
+    acgOfficialSocialWall: document.getElementById('acgOfficialSocialWall'),
+    acgSortSelect: document.getElementById('acgSortSelect'),
+    acgCategoryPills: document.getElementById('acgCategoryPills'),
+    acgRegionPills: document.getElementById('acgRegionPills'),
+    acgPublisherPills: document.getElementById('acgPublisherPills'),
+    acgActiveFiltersBar: document.getElementById('acgActiveFiltersBar'),
+    acgActiveFilterChips: document.getElementById('acgActiveFilterChips'),
+    acgResetFiltersBtn: document.getElementById('acgResetFiltersBtn'),
+    acgFeedSection: document.getElementById('acgFeedSection'),
+    acgFeedStats: document.getElementById('acgFeedStats'),
+    acgArticlesGrid: document.getElementById('acgArticlesGrid'),
+    acgEmptyState: document.getElementById('acgEmptyState'),
+    acgEmptyResetBtn: document.getElementById('acgEmptyResetBtn'),
+    acgPaginationBar: document.getElementById('acgPaginationBar'),
   };
 
   function esc(str) {
@@ -365,11 +409,26 @@
     } catch {}
   }
 
+  function chunkKeyOf(c) {
+    if (typeof c === 'string' && c) return c;
+    if (typeof c === 'number') return `c${c}`;
+    return '';
+  }
+
+  function lookupArticleMeta(articleId) {
+    return (
+      state.staticArticlesById.get(articleId) ||
+      acgState.articlesById.get(articleId) ||
+      state.renderedItemsById.get(articleId) ||
+      null
+    );
+  }
+
   function hydrateChunkIntoCache(bundle) {
     if (!bundle || typeof bundle !== 'object') return;
     for (const [id, payload] of Object.entries(bundle)) {
       if (!payload) continue;
-      const meta = state.staticArticlesById.get(id) || state.renderedItemsById.get(id) || { id };
+      const meta = lookupArticleMeta(id) || { id };
       articleCache.set(id, {
         ...meta,
         content_html: payload.h || '',
@@ -430,13 +489,14 @@
 
     if (IS_STATIC) {
       const promise = (async () => {
-        let meta = state.staticArticlesById.get(articleId) || state.renderedItemsById.get(articleId);
+        let meta = lookupArticleMeta(articleId);
         if (!meta && fullArticlesPromise) {
           await fullArticlesPromise;
-          meta = state.staticArticlesById.get(articleId);
+          meta = lookupArticleMeta(articleId);
         }
-        if (meta && typeof meta.c === 'number') {
-          await loadChunk(`c${meta.c}`, forceRefresh);
+        const ck = meta ? chunkKeyOf(meta.c) : '';
+        if (ck) {
+          await loadChunk(ck, forceRefresh);
           if (articleCache.has(articleId)) return articleCache.get(articleId);
         }
         // Fallback: ensure hot chunk loaded
@@ -471,10 +531,9 @@
   function prefetchArticle(articleId) {
     if (!articleId || articleCache.has(articleId)) return;
     if (IS_STATIC) {
-      const meta = state.staticArticlesById.get(articleId) || state.renderedItemsById.get(articleId);
-      if (meta && typeof meta.c === 'number') {
-        loadChunk(`c${meta.c}`, false);
-      }
+      const meta = lookupArticleMeta(articleId);
+      const ck = meta ? chunkKeyOf(meta.c) : '';
+      if (ck) loadChunk(ck, false);
       return;
     }
     if (!inFlightArticles.has(articleId)) {
@@ -488,12 +547,12 @@
     if (prefetchTimer) clearTimeout(prefetchTimer);
     prefetchTimer = setTimeout(async () => {
       if (IS_STATIC) {
-        // Prefetch at most 2 unique 60-article chunks covering the visible page!
+        // Prefetch at most 2 unique chunks covering the visible page!
         const chunkIds = [];
         for (const it of items) {
-          if (!it || articleCache.has(it.id) || typeof it.c !== 'number') continue;
-          const key = `c${it.c}`;
-          if (!loadedChunks.has(key) && !chunkIds.includes(key)) {
+          if (!it || articleCache.has(it.id)) continue;
+          const key = chunkKeyOf(it.c);
+          if (key && !loadedChunks.has(key) && !chunkIds.includes(key)) {
             chunkIds.push(key);
             if (chunkIds.length >= 2) break;
           }
@@ -1384,7 +1443,7 @@
     }
 
     // 2. 0ms optimistic preview so user sees title, image & summary immediately (zero blank spinner wait!)
-    const preview = state.staticArticlesById.get(articleId) || state.renderedItemsById.get(articleId);
+    const preview = lookupArticleMeta(articleId);
     if (preview) {
       renderArticlePreview(preview);
     } else {
@@ -1773,6 +1832,11 @@
 
   // ==================== EVENT LISTENERS ====================
   els.brandHome.addEventListener('click', () => {
+    if (state.appMode === 'acg') {
+      resetAcgFilters();
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+      return;
+    }
     resetAllFilters();
     window.scrollTo({ top: 0, behavior: 'smooth' });
   });
@@ -1782,6 +1846,20 @@
     clearTimeout(searchTimer);
     const val = els.searchInput.value.trim();
     els.clearSearchBtn.classList.toggle('hidden', !val);
+
+    if (state.appMode === 'acg') {
+      acgState.category = 'all';
+      acgState.region = 'all';
+      acgState.publisher = 'all';
+      acgState.q = val;
+      acgState.page = 1;
+      renderAcgFilters();
+      fetchAcgArticles();
+      if (els.acgFeedSection) {
+        els.acgFeedSection.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      }
+      return;
+    }
 
     // Clear all current lower filters when user submits search via Enter or Search button
     state.scope = 'all';
@@ -1813,6 +1891,12 @@
     els.clearSearchBtn.classList.toggle('hidden', !val);
     clearTimeout(searchTimer);
     searchTimer = setTimeout(() => {
+      if (state.appMode === 'acg') {
+        acgState.q = val;
+        acgState.page = 1;
+        fetchAcgArticles();
+        return;
+      }
       state.q = val;
       state.page = 1;
       fetchArticles();
@@ -1822,6 +1906,12 @@
   els.clearSearchBtn.addEventListener('click', () => {
     els.searchInput.value = '';
     els.clearSearchBtn.classList.add('hidden');
+    if (state.appMode === 'acg') {
+      acgState.q = '';
+      acgState.page = 1;
+      fetchAcgArticles();
+      return;
+    }
     state.q = '';
     state.page = 1;
     fetchArticles();
@@ -1862,7 +1952,7 @@
   els.manualScrapeBtn.addEventListener('click', async () => {
     if (IS_STATIC) {
       els.manualScrapeBtn.disabled = true;
-      await Promise.all([fetchMeta(true), fetchTrending(true)]);
+      await Promise.all([fetchMeta(true), fetchTrending(true), state.appMode === 'acg' ? loadAcgData(true) : Promise.resolve()]);
       fetchArticles();
       els.manualScrapeBtn.disabled = false;
       showToast('已同步最新新聞資料（雲端每 5 分鐘自動爬取更新）');
@@ -2183,10 +2273,15 @@
       els.mobileRefreshBtn.disabled = true;
       els.mobileRefreshBtn.classList.add('spinning');
       try {
-        await Promise.all([fetchMeta(true), fetchTrending(true)]);
-        renderFilters();
-        await fetchArticles();
-        showToast('已重新整理最新新聞');
+        if (state.appMode === 'acg') {
+          await loadAcgData(true);
+          showToast('已重新整理最新遊戲動漫快訊');
+        } else {
+          await Promise.all([fetchMeta(true), fetchTrending(true)]);
+          renderFilters();
+          await fetchArticles();
+          showToast('已重新整理最新新聞');
+        }
       } catch {
         showToast('重新整理失敗，請稍後再試');
       } finally {
@@ -2234,11 +2329,536 @@
     });
   }
 
+  // ==================== ACG / GAMING / ANIME / VTUBER MODE ====================
+  function setAcgSectionCollapsed(sectionEl, btnEl, collapsed, expandLabel) {
+    if (!sectionEl || !btnEl) return;
+    sectionEl.classList.toggle('collapsed', collapsed);
+    btnEl.setAttribute('aria-expanded', collapsed ? 'false' : 'true');
+    btnEl.textContent = collapsed ? `${expandLabel} ▾` : '收合 ▴';
+  }
+
+  if (els.acgTrendingHeader) {
+    els.acgTrendingHeader.addEventListener('click', (e) => {
+      if (e.target.closest('a')) return;
+      const cur = els.acgTrendingSection.classList.contains('collapsed');
+      setAcgSectionCollapsed(els.acgTrendingSection, els.acgTrendingToggleBtn, !cur, '展開焦點');
+    });
+  }
+  if (els.acgSocialHeader) {
+    els.acgSocialHeader.addEventListener('click', (e) => {
+      if (e.target.closest('a')) return;
+      const cur = els.acgSocialSection.classList.contains('collapsed');
+      setAcgSectionCollapsed(els.acgSocialSection, els.acgSocialToggleBtn, !cur, '展開官方社群');
+    });
+  }
+
+  function switchAppMode(mode) {
+    const nextMode = mode === 'acg' ? 'acg' : 'general';
+    state.appMode = nextMode;
+    const isAcg = nextMode === 'acg';
+
+    document.querySelectorAll('[data-app-mode]').forEach((btn) => {
+      if (btn.classList.contains('mode-tab')) {
+        const active = btn.dataset.appMode === nextMode;
+        btn.classList.toggle('active', active);
+        btn.setAttribute('aria-selected', active ? 'true' : 'false');
+      }
+    });
+
+    if (els.trendingSection) els.trendingSection.classList.toggle('hidden', isAcg);
+    if (els.filterDock) els.filterDock.classList.toggle('hidden', isAcg);
+    if (els.feedSection) els.feedSection.classList.toggle('hidden', isAcg);
+    if (els.acgModeRoot) els.acgModeRoot.classList.toggle('hidden', !isAcg);
+
+    if (els.searchInput) {
+      els.searchInput.placeholder = isAcg
+        ? '搜尋動畫、漫畫、遊戲、VTuber、官方快訊...'
+        : '搜尋新聞標題、內文、關鍵字或媒體...';
+      els.searchInput.value = isAcg ? acgState.q : state.q;
+      els.clearSearchBtn.classList.toggle('hidden', !els.searchInput.value);
+    }
+
+    try {
+      if (isAcg) {
+        if (location.hash !== '#acg') history.replaceState(null, '', '#acg');
+      } else if (location.hash === '#acg') {
+        history.replaceState(null, '', location.pathname + location.search);
+      }
+    } catch {}
+
+    syncMobileStickyOffset();
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+
+    if (isAcg) {
+      // On mobile collapse ACG trending initially so cards & official social wall stay front-and-center
+      if (!acgState.loaded && window.innerWidth <= 768) {
+        setAcgSectionCollapsed(els.acgTrendingSection, els.acgTrendingToggleBtn, true, '展開焦點');
+      }
+      if (!acgState.loaded) {
+        loadAcgData(false);
+      }
+    }
+  }
+
+  async function loadAcgData(bustCache = false) {
+    if (acgState.loading) return;
+    acgState.loading = true;
+    try {
+      if (IS_STATIC) {
+        const qs = bustCache ? `?t=${Date.now()}` : '';
+        const [meta, articles] = await Promise.all([
+          fastFetchJson(`./data/acg-meta.json${qs}`, 4000, 2),
+          fastFetchJson(`./data/acg-articles.json${qs}`, 6000, 2),
+        ]);
+        if (meta) acgState.meta = meta;
+        if (Array.isArray(articles)) {
+          acgState.articles = articles;
+          acgState.articlesById = new Map(articles.map((a) => [a.id, a]));
+        }
+        acgState.loaded = true;
+        renderAcgAll();
+        // Preload first 60 full ACG articles immediately for 0ms click open!
+        loadChunk('acg-0', bustCache);
+      } else {
+        const metaRes = await fetch('/api/acg/meta');
+        if (metaRes.ok) acgState.meta = await metaRes.json();
+        acgState.loaded = true;
+        renderAcgAll();
+      }
+    } catch {
+      if (els.acgFeedStats) els.acgFeedStats.textContent = '載入遊戲動漫快訊失敗，請點重新整理重試';
+    } finally {
+      acgState.loading = false;
+    }
+  }
+
+  function renderAcgOfficialSocialWall() {
+    if (!els.acgOfficialSocialWall || !acgState.meta) return;
+    const links = acgState.meta.officialSocialLinks || [];
+    const groups = new Map();
+    for (const item of links) {
+      if (!groups.has(item.group)) groups.set(item.group, []);
+      groups.get(item.group).push(item);
+    }
+    els.acgOfficialSocialWall.innerHTML = [...groups.entries()]
+      .map(
+        ([groupName, items]) => `
+        <div class="acg-social-group">
+          <div class="acg-social-group-title">${esc(groupName)}</div>
+          <div class="acg-social-chips">
+            ${items
+              .map(
+                (it) => `
+              <a class="acg-social-chip platform-${esc(it.platform)}" href="${esc(it.url)}" target="_blank" rel="noopener noreferrer">
+                <span class="soc-icon">${it.platform === 'x' ? '𝕏' : 'f'}</span>
+                <span>${esc(it.name)}</span>
+                <span class="soc-handle">${esc(it.handle)}</span>
+              </a>`
+              )
+              .join('')}
+          </div>
+        </div>`
+      )
+      .join('');
+  }
+
+  function renderAcgTrending() {
+    if (!acgState.meta || !els.acgHotTopics || !els.acgTrendingList) return;
+    const tr = acgState.meta.trending || {};
+    const topics = tr.hotTopics || [];
+    const arts = tr.articles || [];
+
+    els.acgHotTopics.innerHTML = topics.length
+      ? topics
+          .map(
+            (t) => `
+          <button type="button" class="topic-tag" data-acg-topic="${esc(t.keyword)}">
+            #${esc(t.keyword)} <small>(${t.articleCount})</small>
+          </button>`
+          )
+          .join('')
+      : '<span class="topic-placeholder">尚無跨媒體動漫遊戲熱詞</span>';
+
+    els.acgTrendingList.innerHTML = arts.length
+      ? arts
+          .slice(0, 6)
+          .map((art) => {
+            if (art && art.id) state.renderedItemsById.set(art.id, art);
+            return `
+            <article class="acg-trend-card" data-article-id="${esc(art.id)}">
+              ${
+                art.cover_image
+                  ? `<img class="acg-trend-thumb" src="${imgSrc(art.cover_image)}" referrerpolicy="no-referrer" alt="${esc(art.title)}" loading="lazy" onerror="this.style.display='none'" />`
+                  : ''
+              }
+              <div class="acg-trend-info">
+                <div class="acg-trend-meta">
+                  <span class="badge-cat cat-${esc(art.category || 'game')}" style="padding:1px 6px; font-size:0.68rem;">${esc(art.category_label || '動漫遊戲')}</span>
+                  <span>${esc(art.publisher_name)}</span>
+                  <span>· ${formatRelativeTime(art.published_at)}</span>
+                </div>
+                <div class="acg-trend-title">${esc(art.title)}</div>
+              </div>
+            </article>`;
+          })
+          .join('')
+      : '<span class="topic-placeholder">正在收集最新動漫遊戲焦點...</span>';
+  }
+
+  function renderAcgFilters() {
+    if (!acgState.meta) return;
+    const cats = acgState.meta.categories || [];
+    const regions = acgState.meta.regions || [];
+    const pubs = acgState.meta.publishers || [];
+    const facets = acgState.meta.facets || {};
+
+    // Dynamic counts based on current region/publisher/search when in static mode
+    const catCounts = {};
+    const regCounts = {};
+    const pubCounts = {};
+    let totalMatching = 0;
+
+    if (IS_STATIC) {
+      const qLower = acgState.q.trim().toLowerCase();
+      for (const a of acgState.articles) {
+        if (qLower) {
+          const hay = `${a.title} ${a.summary || ''} ${a.publisher_name || ''}`.toLowerCase();
+          if (!hay.includes(qLower)) continue;
+        }
+        regCounts[a.country_code] = (regCounts[a.country_code] || 0) + 1;
+        if (acgState.region !== 'all' && a.country_code !== acgState.region) continue;
+        pubCounts[a.publisher_id] = (pubCounts[a.publisher_id] || 0) + 1;
+        if (acgState.publisher !== 'all' && a.publisher_id !== acgState.publisher) continue;
+        catCounts[a.category] = (catCounts[a.category] || 0) + 1;
+        totalMatching++;
+      }
+    } else {
+      for (const r of facets.byCategory || []) catCounts[r.category] = Number(r.count) || 0;
+      for (const r of facets.byRegion || []) regCounts[r.country_code] = Number(r.count) || 0;
+      for (const r of facets.byPublisher || []) pubCounts[r.publisher_id] = Number(r.count) || 0;
+      totalMatching = Number(facets.total || 0);
+    }
+
+    if (els.acgTotalPill) {
+      const allCount = IS_STATIC ? acgState.articles.length : Number(facets.total || 0);
+      els.acgTotalPill.textContent = `🎮 已收錄 ${allCount.toLocaleString()} 篇動漫遊戲快訊`;
+    }
+
+    if (els.acgCategoryPills) {
+      els.acgCategoryPills.innerHTML = cats
+        .map((c) => {
+          const cnt = c.id === 'all' ? totalMatching : catCounts[c.id] || 0;
+          const active = acgState.category === c.id;
+          return `
+            <button type="button" class="pill ${active ? 'active' : ''}" data-acg-category="${esc(c.id)}">
+              <span>${c.icon} ${esc(c.label)}</span>
+              <span class="pill-count">${cnt}</span>
+            </button>`;
+        })
+        .join('');
+    }
+
+    if (els.acgRegionPills) {
+      const totalAllRegions = Object.values(regCounts).reduce((s, n) => s + n, 0);
+      els.acgRegionPills.innerHTML = regions
+        .map((r) => {
+          const cnt = r.code === 'all' ? totalAllRegions : regCounts[r.code] || 0;
+          const active = acgState.region === r.code;
+          return `
+            <button type="button" class="pill ${active ? 'active' : ''}" data-acg-region="${esc(r.code)}">
+              <span>${r.flag} ${esc(r.name)}</span>
+              <span class="pill-count">${cnt}</span>
+            </button>`;
+        })
+        .join('');
+    }
+
+    if (els.acgPublisherPills) {
+      const visiblePubs = pubs
+        .filter((p) => acgState.region === 'all' || p.countryCode === acgState.region)
+        .map((p) => ({ ...p, count: pubCounts[p.id] || 0 }))
+        .filter((p) => p.count > 0)
+        .sort((a, b) => b.count - a.count);
+
+      const allPubCnt = visiblePubs.reduce((s, p) => s + p.count, 0);
+      els.acgPublisherPills.innerHTML =
+        `<button type="button" class="pill ${acgState.publisher === 'all' ? 'active' : ''}" data-acg-publisher="all">全部媒體／官帳 <span class="pill-count">${allPubCnt}</span></button>` +
+        visiblePubs
+          .map(
+            (p) => `
+            <button type="button" class="pill ${acgState.publisher === p.id ? 'active' : ''}" data-acg-publisher="${esc(p.id)}">
+              <span class="pub-dot" style="background:${p.color}"></span>
+              <span>${esc(p.name)}</span>
+              <span class="pill-count">${p.count}</span>
+            </button>`
+          )
+          .join('');
+    }
+
+    // Active filter chips
+    if (els.acgActiveFiltersBar && els.acgActiveFilterChips) {
+      const chips = [];
+      if (acgState.category !== 'all') {
+        const cObj = cats.find((x) => x.id === acgState.category);
+        chips.push({ key: 'category', label: `分類：${cObj ? cObj.label : acgState.category}` });
+      }
+      if (acgState.region !== 'all') {
+        const rObj = regions.find((x) => x.code === acgState.region);
+        chips.push({ key: 'region', label: `地區：${rObj ? rObj.name : acgState.region}` });
+      }
+      if (acgState.publisher !== 'all') {
+        const pObj = pubs.find((x) => x.id === acgState.publisher);
+        chips.push({ key: 'publisher', label: `來源：${pObj ? pObj.name : acgState.publisher}` });
+      }
+      if (acgState.q.trim()) {
+        chips.push({ key: 'q', label: `搜尋：「${acgState.q.trim()}」` });
+      }
+      els.acgActiveFiltersBar.classList.toggle('hidden', chips.length === 0);
+      els.acgActiveFilterChips.innerHTML = chips
+        .map(
+          (ch) =>
+            `<span class="active-chip">${esc(ch.label)} <button type="button" data-acg-remove-filter="${esc(ch.key)}">✕</button></span>`
+        )
+        .join('');
+    }
+  }
+
+  async function fetchAcgArticles() {
+    let data;
+    if (IS_STATIC) {
+      const qLower = acgState.q.trim().toLowerCase();
+      let list = acgState.articles.filter((a) => {
+        if (acgState.category !== 'all' && a.category !== acgState.category) return false;
+        if (acgState.region !== 'all' && a.country_code !== acgState.region) return false;
+        if (acgState.publisher !== 'all' && a.publisher_id !== acgState.publisher) return false;
+        if (qLower) {
+          const hay = `${a.title} ${a.summary || ''} ${a.publisher_name || ''}`.toLowerCase();
+          if (!hay.includes(qLower)) return false;
+        }
+        return true;
+      });
+      list = [...list].sort((a, b) =>
+        acgState.sort === 'trending'
+          ? (b.trend_score || 0) - (a.trend_score || 0) || b.published_at - a.published_at
+          : b.published_at - a.published_at
+      );
+      const total = list.length;
+      const totalPages = Math.ceil(total / acgState.limit);
+      const safePage = Math.min(Math.max(acgState.page, 1), Math.max(totalPages, 1));
+      const offset = (safePage - 1) * acgState.limit;
+      data = {
+        items: list.slice(offset, offset + acgState.limit),
+        total,
+        page: safePage,
+        totalPages,
+      };
+    } else {
+      const params = new URLSearchParams();
+      if (acgState.category !== 'all') params.set('category', acgState.category);
+      if (acgState.region !== 'all') params.set('country', acgState.region);
+      if (acgState.publisher !== 'all') params.set('publisher', acgState.publisher);
+      if (acgState.q.trim()) params.set('q', acgState.q.trim());
+      params.set('sort', acgState.sort);
+      params.set('page', String(acgState.page));
+      params.set('limit', String(acgState.limit));
+      const res = await fetch(`/api/acg/articles?${params.toString()}`);
+      if (!res.ok) return;
+      data = await res.json();
+    }
+
+    renderAcgArticles(data);
+  }
+
+  function renderAcgArticles(data) {
+    const items = data.items || [];
+    const total = Number(data.total || 0);
+    if (els.acgFeedStats) {
+      els.acgFeedStats.innerHTML = `共 <strong>${total.toLocaleString()}</strong> 篇動漫遊戲快訊 · 第 ${data.page} / ${Math.max(data.totalPages, 1)} 頁`;
+    }
+
+    if (!items.length) {
+      els.acgArticlesGrid.innerHTML = '';
+      els.acgEmptyState.classList.remove('hidden');
+      els.acgPaginationBar.innerHTML = '';
+      return;
+    }
+    els.acgEmptyState.classList.add('hidden');
+
+    const regFlag = { TW: '🇹🇼', JP: '🇯🇵', GLOBAL: '🌍' };
+    els.acgArticlesGrid.innerHTML = items
+      .map((item) => {
+        state.renderedItemsById.set(item.id, item);
+        const flag = regFlag[item.country_code] || '🎮';
+        const imgCount = Number(item.image_count || 0);
+        const badgeText = item.category === 'social' ? '官方快訊' : '✓ 全文收錄';
+        return `
+          <article class="article-card" data-article-id="${esc(item.id)}">
+            ${
+              item.cover_image
+                ? `<div class="card-media">
+                    <img src="${imgSrc(item.cover_image)}" referrerpolicy="no-referrer" alt="${esc(item.title)}" loading="lazy"
+                      onerror="this.parentElement.classList.add('placeholder'); this.remove();" />
+                    <div class="card-badges-top">
+                      <span class="badge-cat cat-${esc(item.category)}">${esc(item.category_label)}</span>
+                      <span class="badge-country">${flag} ${esc(item.country_name || '')}</span>
+                    </div>
+                    ${imgCount > 1 ? `<span class="badge-imgs">🖼️ ${imgCount}</span>` : ''}
+                  </div>`
+                : `<div class="card-media placeholder">
+                    <span>🎮</span>
+                    <div class="card-badges-top">
+                      <span class="badge-cat cat-${esc(item.category)}">${esc(item.category_label)}</span>
+                      <span class="badge-country">${flag} ${esc(item.country_name || '')}</span>
+                    </div>
+                  </div>`
+            }
+            <div class="card-body">
+              <div class="card-pub-row">
+                <span class="publisher-tag">${esc(item.publisher_name)}</span>
+                <span>${formatRelativeTime(item.published_at)}</span>
+              </div>
+              <h3 class="card-title">${esc(item.title)}</h3>
+              <p class="card-summary">${esc(item.summary || '點擊閱讀完整動漫遊戲快訊與圖片...')}</p>
+              <div class="card-footer">
+                <span class="full-tag ready">${badgeText}</span>
+                <span>閱讀全文 →</span>
+              </div>
+            </div>
+          </article>`;
+      })
+      .join('');
+
+    // Render ACG pagination
+    const totalPages = data.totalPages || 0;
+    if (totalPages <= 1) {
+      els.acgPaginationBar.innerHTML = '';
+    } else {
+      const cur = data.page;
+      const btns = [];
+      btns.push(`<button class="page-btn" data-acg-page="${cur - 1}" ${cur <= 1 ? 'disabled' : ''}>← 上一頁</button>`);
+      const start = Math.max(1, cur - 2);
+      const end = Math.min(totalPages, cur + 2);
+      for (let p = start; p <= end; p++) {
+        btns.push(`<button class="page-btn ${p === cur ? 'active' : ''}" data-acg-page="${p}">${p}</button>`);
+      }
+      btns.push(`<button class="page-btn" data-acg-page="${cur + 1}" ${cur >= totalPages ? 'disabled' : ''}>下一頁 →</button>`);
+      els.acgPaginationBar.innerHTML = btns.join('');
+    }
+
+    schedulePrefetchVisible(items);
+  }
+
+  function renderAcgAll() {
+    renderAcgOfficialSocialWall();
+    renderAcgTrending();
+    renderAcgFilters();
+    fetchAcgArticles();
+  }
+
+  function resetAcgFilters() {
+    acgState.category = 'all';
+    acgState.region = 'all';
+    acgState.publisher = 'all';
+    acgState.q = '';
+    acgState.page = 1;
+    if (state.appMode === 'acg' && els.searchInput) {
+      els.searchInput.value = '';
+      els.clearSearchBtn.classList.add('hidden');
+    }
+    renderAcgFilters();
+    fetchAcgArticles();
+  }
+
+  if (els.acgSortSelect) {
+    els.acgSortSelect.addEventListener('change', () => {
+      acgState.sort = els.acgSortSelect.value;
+      acgState.page = 1;
+      fetchAcgArticles();
+    });
+  }
+  if (els.acgResetFiltersBtn) els.acgResetFiltersBtn.addEventListener('click', resetAcgFilters);
+  if (els.acgEmptyResetBtn) els.acgEmptyResetBtn.addEventListener('click', resetAcgFilters);
+
+  document.addEventListener('click', (e) => {
+    const modeBtn = e.target.closest('[data-app-mode]');
+    if (modeBtn) {
+      switchAppMode(modeBtn.dataset.appMode);
+      return;
+    }
+    const acgCat = e.target.closest('[data-acg-category]');
+    if (acgCat) {
+      acgState.category = acgCat.dataset.acgCategory;
+      acgState.page = 1;
+      renderAcgFilters();
+      fetchAcgArticles();
+      return;
+    }
+    const acgReg = e.target.closest('[data-acg-region]');
+    if (acgReg) {
+      acgState.region = acgReg.dataset.acgRegion;
+      acgState.publisher = 'all';
+      acgState.page = 1;
+      renderAcgFilters();
+      fetchAcgArticles();
+      return;
+    }
+    const acgPub = e.target.closest('[data-acg-publisher]');
+    if (acgPub) {
+      acgState.publisher = acgPub.dataset.acgPublisher;
+      acgState.page = 1;
+      renderAcgFilters();
+      fetchAcgArticles();
+      return;
+    }
+    const acgTopic = e.target.closest('[data-acg-topic]');
+    if (acgTopic) {
+      const kw = acgTopic.dataset.acgTopic;
+      acgState.category = 'all';
+      acgState.region = 'all';
+      acgState.publisher = 'all';
+      acgState.q = kw;
+      acgState.page = 1;
+      if (els.searchInput) {
+        els.searchInput.value = kw;
+        els.clearSearchBtn.classList.remove('hidden');
+      }
+      renderAcgFilters();
+      fetchAcgArticles();
+      if (els.acgFeedSection) els.acgFeedSection.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      return;
+    }
+    const acgRem = e.target.closest('[data-acg-remove-filter]');
+    if (acgRem) {
+      const k = acgRem.dataset.acgRemoveFilter;
+      if (k === 'q') {
+        acgState.q = '';
+        if (els.searchInput) {
+          els.searchInput.value = '';
+          els.clearSearchBtn.classList.add('hidden');
+        }
+      } else {
+        acgState[k] = 'all';
+      }
+      acgState.page = 1;
+      renderAcgFilters();
+      fetchAcgArticles();
+      return;
+    }
+    const acgPage = e.target.closest('[data-acg-page]');
+    if (acgPage && !acgPage.disabled) {
+      acgState.page = Number(acgPage.dataset.acgPage);
+      fetchAcgArticles();
+      if (els.acgFeedSection) els.acgFeedSection.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      return;
+    }
+  });
+
   // ==================== BOOTSTRAP ====================
   async function init() {
     initTheme();
     initTrendingCollapseState();
 
+    const startInAcg = location.hash === '#acg';
     const savedCountry = localStorage.getItem(DEFAULT_COUNTRY_KEY);
     const skipWelcome = localStorage.getItem(SKIP_WELCOME_KEY) === '1';
 
@@ -2246,9 +2866,13 @@
       applyDefaultCountrySelection(savedCountry);
     }
 
-    // Pop up the country picker IMMEDIATELY at 0ms before waiting on network fetches!
-    if (!(savedCountry && skipWelcome)) {
+    // Pop up the country picker IMMEDIATELY at 0ms unless opening directly into #acg mode
+    if (!startInAcg && !(savedCountry && skipWelcome)) {
       openCountryWelcomeModal();
+    }
+
+    if (startInAcg) {
+      switchAppMode('acg');
     }
 
     // 0ms ZERO-REQUEST BOOT from inline payload embedded directly inside index.html!

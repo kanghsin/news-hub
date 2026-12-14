@@ -2,6 +2,8 @@ const crypto = require('node:crypto');
 const cheerio = require('cheerio');
 const Parser = require('rss-parser');
 const { FEEDS, COUNTRY_MAP } = require('../config/sources');
+const { ACG_FEEDS, classifyAcgArticle } = require('../config/acgSources');
+const ALL_FEEDS = [...FEEDS, ...ACG_FEEDS];
 const {
   stmts,
   DOMESTIC_RETENTION_DAYS,
@@ -36,6 +38,7 @@ const rssParser = new Parser({
     item: [
       ['media:content', 'mediaContent', { keepArray: true }],
       ['media:thumbnail', 'mediaThumbnail', { keepArray: true }],
+      ['media:group', 'mediaGroup'],
       ['content:encoded', 'contentEncoded'],
     ],
   },
@@ -92,6 +95,18 @@ function extractRssImages(item, baseUrl) {
     for (const m of item.mediaThumbnail) {
       if (m && m.$ && m.$.url) pushUrl(m.$.url);
     }
+  }
+  if (item.mediaGroup && Array.isArray(item.mediaGroup['media:thumbnail'])) {
+    for (const m of item.mediaGroup['media:thumbnail']) {
+      if (m && m.$ && m.$.url) pushUrl(m.$.url);
+    }
+  }
+  // Extract HD thumbnail for official YouTube channel Atom feeds
+  if (baseUrl && baseUrl.includes('youtube.com/watch')) {
+    try {
+      const vid = new URL(baseUrl).searchParams.get('v');
+      if (vid) pushUrl(`https://i.ytimg.com/vi/${vid}/hqdefault.jpg`);
+    } catch {}
   }
   const htmlChunk = item.contentEncoded || item.content || item.summary || '';
   if (htmlChunk && htmlChunk.includes('<img')) {
@@ -191,9 +206,16 @@ function parseNewsSitemapXml(xml) {
 }
 
 async function ingestFeed(feedConfig) {
+  const isAcg = feedConfig.scope === 'acg';
   const retentionMs = feedConfig.scope === 'domestic' ? DOMESTIC_RETENTION_MS : INTL_RETENTION_MS;
   const cutoff = Date.now() - retentionMs;
-  const country = COUNTRY_MAP[feedConfig.countryCode] || COUNTRY_MAP.INTL;
+  const country = isAcg
+    ? {
+        code: feedConfig.countryCode || 'GLOBAL',
+        name: feedConfig.countryName || '歐美／國際',
+        region: feedConfig.region || '歐美／國際',
+      }
+    : COUNTRY_MAP[feedConfig.countryCode] || COUNTRY_MAP.INTL;
 
   try {
     const xml = await fetchFeedXml(feedConfig.url, 12000);
@@ -206,7 +228,19 @@ async function ingestFeed(feedConfig) {
 
     for (const item of items) {
       const url = cleanUrl(item.link || item.guid);
-      const title = cleanText(item.title || '');
+      const ytDesc = item.mediaGroup && Array.isArray(item.mediaGroup['media:description'])
+        ? String(item.mediaGroup['media:description'][0] || '')
+        : '';
+      const rawRssFull = stripHtmlText(item.contentEncoded || item.content || ytDesc || '');
+      const rssFullText = isEntireTextInvalid(rawRssFull) ? '' : stripNoiseLines(rawRssFull);
+      const rawRssSum = stripHtmlText(item.contentSnippet || item.summary || ytDesc || rssFullText).slice(0, 320);
+      const rssSummary = isEntireTextInvalid(rawRssSum) ? '' : stripNoiseLines(rawRssSum).slice(0, 320);
+
+      // Bluesky RSS posts often leave <title> empty and put the full tweet text in <description>
+      let title = cleanText(item.title || '');
+      if (!title && feedConfig.isSocialFeed && rssSummary) {
+        title = rssSummary.slice(0, 90) + (rssSummary.length > 90 ? '…' : '');
+      }
       if (!url || !title || !url.startsWith('http')) continue;
       // Skip video-only stub pages (e.g. CBS News /video/) that carry no written article text
       if (/\/video\//i.test(url) && feedConfig.publisherId === 'cbs') continue;
@@ -217,32 +251,44 @@ async function ingestFeed(feedConfig) {
       const existing = stmts.getArticleByUrl.get(url);
       if (existing) continue;
 
-      const rawRssFull = stripHtmlText(item.contentEncoded || item.content || '');
-      const rssFullText = isEntireTextInvalid(rawRssFull) ? '' : stripNoiseLines(rawRssFull);
-      const rawRssSum = stripHtmlText(item.contentSnippet || item.summary || rssFullText).slice(0, 320);
-      const rssSummary = isEntireTextInvalid(rawRssSum) ? '' : stripNoiseLines(rawRssSum).slice(0, 320);
       const initialBody = rssFullText.length > rssSummary.length ? rssFullText : rssSummary;
       const rssImages = extractRssImages(item, url);
       const coverImage = rssImages[0] ? rssImages[0].url : '';
 
-      const { category, categoryLabel } = classifyArticle({
-        title,
-        summary: rssSummary,
-        contentText: initialBody,
-        defaultCategory: feedConfig.defaultCategory,
-        scope: feedConfig.scope,
-      });
+      const { category, categoryLabel } = isAcg
+        ? classifyAcgArticle({
+            title,
+            summary: rssSummary,
+            contentText: initialBody,
+            defaultCategory: feedConfig.defaultCategory,
+            isSocialFeed: Boolean(feedConfig.isSocialFeed),
+          })
+        : classifyArticle({
+            title,
+            summary: rssSummary,
+            contentText: initialBody,
+            defaultCategory: feedConfig.defaultCategory,
+            scope: feedConfig.scope,
+          });
 
       const keywords = extractKeywords(title, rssSummary);
       const id = makeArticleId(url);
+      const isDirectSocial = Boolean(feedConfig.isSocialFeed);
+      const socialHtml = initialBody
+        ? initialBody
+            .split(/\n+/)
+            .filter(Boolean)
+            .map((line) => `<p>${escapeHtml(line)}</p>`)
+            .join('\n')
+        : `<p>${escapeHtml(title)}</p>`;
 
       const info = stmts.insertArticle.run({
         id,
         url,
         title,
-        summary: rssSummary,
-        content_html: initialBody ? `<p>${escapeHtml(initialBody)}</p>` : '',
-        content_text: initialBody,
+        summary: rssSummary || title,
+        content_html: isDirectSocial ? socialHtml : initialBody ? `<p>${escapeHtml(initialBody)}</p>` : '',
+        content_text: initialBody || (isDirectSocial ? title : ''),
         images_json: JSON.stringify(rssImages),
         cover_image: coverImage,
         scope: feedConfig.scope,
@@ -255,23 +301,25 @@ async function ingestFeed(feedConfig) {
         category_label: categoryLabel,
         published_at: publishedAt,
         fetched_at: Date.now(),
-        full_scraped: 0,
+        full_scraped: isDirectSocial ? 1 : 0,
         trend_score: 0,
         keywords_json: JSON.stringify(keywords),
       });
 
       if (info.changes > 0) {
         inserted++;
-        newArticles.push({
-          id,
-          url,
-          title,
-          summary: rssSummary,
-          publisher_id: feedConfig.publisherId,
-          category,
-          scope: feedConfig.scope,
-          published_at: publishedAt,
-        });
+        if (!isDirectSocial) {
+          newArticles.push({
+            id,
+            url,
+            title,
+            summary: rssSummary,
+            publisher_id: feedConfig.publisherId,
+            category,
+            scope: feedConfig.scope,
+            published_at: publishedAt,
+          });
+        }
       }
     }
 
@@ -315,13 +363,20 @@ async function scrapeFullArticleRecord(record) {
     const mergedImages = [...mergedMap.values()].slice(0, 15);
     const bestCover = extracted.coverImage || existingRow.cover_image || (mergedImages[0]?.url || '');
 
-    const { category, categoryLabel } = classifyArticle({
-      title: existingRow.title,
-      summary: extracted.summary || existingRow.summary,
-      contentText: extracted.contentText,
-      defaultCategory: existingRow.category,
-      scope: existingRow.scope,
-    });
+    const { category, categoryLabel } = existingRow.scope === 'acg'
+      ? classifyAcgArticle({
+          title: existingRow.title,
+          summary: extracted.summary || existingRow.summary,
+          contentText: extracted.contentText,
+          defaultCategory: existingRow.category,
+        })
+      : classifyArticle({
+          title: existingRow.title,
+          summary: extracted.summary || existingRow.summary,
+          contentText: extracted.contentText,
+          defaultCategory: existingRow.category,
+          scope: existingRow.scope,
+        });
     const keywords = extractKeywords(existingRow.title, `${extracted.summary} ${extracted.contentText.slice(0, 300)}`);
 
     stmts.updateFullContent.run({
@@ -401,15 +456,15 @@ async function runScrapeCycle(reason = 'scheduled', options = {}) {
   const runRow = stmts.insertRun.run(schedulerState.lastRunStartedAt, 'running');
   const runId = Number(runRow.lastInsertRowid);
 
-  console.log(`[Scraper] Starting news fetch cycle (${reason}) across ${FEEDS.length} feeds...`);
+  console.log(`[Scraper] Starting news fetch cycle (${reason}) across ${ALL_FEEDS.length} feeds (${FEEDS.length} general + ${ACG_FEEDS.length} ACG)...`);
 
   try {
-    // 1. Prune articles older than 14 days
+    // 1. Prune articles older than retention window
     const pruned = pruneExpired();
 
-    // 2. Fetch all RSS feeds in parallel (concurrency 20, hard 15s total guard per feed)
+    // 2. Fetch all RSS/Sitemap feeds in parallel (concurrency 20, hard 15s total guard per feed)
     const rssStart = Date.now();
-    const perFeedNew = await runPool(FEEDS, 20, (feed) =>
+    const perFeedNew = await runPool(ALL_FEEDS, 20, (feed) =>
       Promise.race([
         ingestFeed(feed),
         new Promise((resolve) => setTimeout(() => resolve([]), 15000)),
@@ -572,7 +627,7 @@ function getSchedulerStatus() {
     lastPrunedCount: schedulerState.lastPrunedCount,
     lastError: schedulerState.lastError,
     totalActiveArticles: Number(totalRow ? totalRow.total : 0),
-    totalFeeds: FEEDS.length,
+    totalFeeds: ALL_FEEDS.length,
     workingFeeds,
     recentRuns: runs.slice(0, 5),
     newArticles: newArticlesPreview,

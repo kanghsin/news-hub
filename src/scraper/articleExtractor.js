@@ -73,6 +73,19 @@ const PUBLISHER_SELECTORS = {
   rfi_en: ['.t-content__body', 'article'],
   rfi_fr: ['.t-content__body', 'article'],
   abc_au: ['[data-component="ArticleBody"]', 'article'],
+  // ACG / Gaming / Anime / VTuber dedicated selectors
+  gnn: ['.GN-lbox3B', '#BH-master .GN-lbox3', '.GN-lbox3', 'article'],
+  qooapp: ['.entry-content', '.article-content', 'article'],
+  ettoday_game: ['.story[itemprop="articleBody"]', '.story', 'article'],
+  gamme: ['.entry', '.post-content', 'article'],
+  automaton: ['.entry-content', '.post-content', 'article'],
+  animeanime: ['.arti-body', '.article-body', 'article'],
+  '4gamer': ['.maintxt', '#main_box', 'article'],
+  panora: ['.entry-content', '.post-content', 'article'],
+  mogulive: ['.entry-content', '.article-body', 'article'],
+  hololive: ['.entry-content', '.news_detail', 'article'],
+  ann: ['.meat', '.article-body', 'article'],
+  siliconera: ['.entry-content', 'article'],
 };
 
 const GENERIC_SELECTORS = [
