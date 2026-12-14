@@ -71,13 +71,24 @@ const COUNTRY_MAP = Object.fromEntries(COUNTRIES.map((c) => [c.code, c]));
 const DOMESTIC_PUBLISHERS = [
   { id: 'cna', name: '中央社 CNA', shortName: '中央社', color: '#1d4ed8' },
   { id: 'ltn', name: '自由時報 LTN', shortName: '自由時報', color: '#047857' },
-  { id: 'yahoo_tw', name: 'Yahoo 奇摩新聞', shortName: 'Yahoo奇摩', color: '#7e22ce' },
+  { id: 'tvbs', name: 'TVBS 新聞網', shortName: 'TVBS', color: '#e11d48' },
+  { id: 'setn', name: '三立新聞網 SETN', shortName: '三立新聞', color: '#0284c7' },
   { id: 'ettoday', name: 'ETtoday 新聞雲', shortName: 'ETtoday', color: '#c2410c' },
+  { id: 'yahoo_tw', name: 'Yahoo 奇摩新聞', shortName: 'Yahoo奇摩', color: '#7e22ce' },
+  { id: 'nextapple', name: '壹蘋新聞網', shortName: '壹蘋新聞', color: '#dc2626' },
+  { id: 'cts', name: '華視新聞 CTS', shortName: '華視新聞', color: '#2563eb' },
+  { id: 'nownews', name: 'NOWnews 今日新聞', shortName: 'NOWnews', color: '#ea580c' },
+  { id: 'money_udn', name: '經濟日報 Money UDN', shortName: '經濟日報', color: '#b45309' },
+  { id: 'mirrormedia', name: '鏡週刊 Mirror Media', shortName: '鏡週刊', color: '#0891b2' },
+  { id: 'ctwant', name: 'CTWANT 周刊王', shortName: 'CTWANT', color: '#9333ea' },
+  { id: 'taisounds', name: '太報 TaiSounds', shortName: '太報', color: '#0d9488' },
   { id: 'newtalk', name: 'Newtalk 新頭殼', shortName: '新頭殼', color: '#b91c1c' },
   { id: 'rti', name: '中央廣播電台 RTI', shortName: '央廣 RTI', color: '#0284c7' },
   { id: 'pts', name: '公視新聞 PTS', shortName: '公視新聞', color: '#0369a1' },
+  { id: 'cw', name: '天下雜誌', shortName: '天下雜誌', color: '#be123c' },
   { id: 'thenewslens', name: '關鍵評論網 TNL', shortName: '關鍵評論網', color: '#4338ca' },
   { id: 'technews', name: '科技新報 TechNews', shortName: '科技新報', color: '#0f766e' },
+  { id: 'inside', name: 'INSIDE 硬塞的', shortName: 'INSIDE', color: '#16a34a' },
   { id: 'twreporter', name: '報導者 The Reporter', shortName: '報導者', color: '#374151' },
 ];
 
@@ -541,6 +552,148 @@ const FEEDS = [
     publisherName: '報導者 The Reporter',
     defaultCategory: 'law',
     limit: 40,
+  },
+
+  // TVBS 新聞網（官方 Google News Sitemap）
+  {
+    id: 'tvbs-news',
+    url: 'https://news.tvbs.com.tw/sitemap/news-sitemap',
+    scope: 'domestic',
+    countryCode: 'TW',
+    publisherId: 'tvbs',
+    publisherName: 'TVBS 新聞網',
+    defaultCategory: 'life',
+    limit: 120,
+  },
+
+  // 三立新聞網 SETN（官方 Google News Sitemap）
+  {
+    id: 'setn-news',
+    url: 'https://www.setn.com/sitemapGoogleNews.xml',
+    scope: 'domestic',
+    countryCode: 'TW',
+    publisherId: 'setn',
+    publisherName: '三立新聞網 SETN',
+    defaultCategory: 'life',
+    limit: 120,
+  },
+
+  // 壹蘋新聞網 NextApple（官方 Google News Sitemap）
+  {
+    id: 'nextapple-news',
+    url: 'https://news.nextapple.com/api/xml/site-map/news',
+    scope: 'domestic',
+    countryCode: 'TW',
+    publisherId: 'nextapple',
+    publisherName: '壹蘋新聞網',
+    defaultCategory: 'society',
+    limit: 90,
+  },
+
+  // 華視新聞 CTS（官方 Google News Sitemap）
+  {
+    id: 'cts-news',
+    url: 'https://news.cts.com.tw/sitemap_cts_google.xml',
+    scope: 'domestic',
+    countryCode: 'TW',
+    publisherId: 'cts',
+    publisherName: '華視新聞 CTS',
+    defaultCategory: 'life',
+    limit: 80,
+  },
+
+  // NOWnews 今日新聞（官方 Google News Sitemap）
+  {
+    id: 'nownews-daily',
+    url: 'https://www.nownews.com/newsSitemap-daily.xml',
+    scope: 'domestic',
+    countryCode: 'TW',
+    publisherId: 'nownews',
+    publisherName: 'NOWnews 今日新聞',
+    defaultCategory: 'life',
+    limit: 90,
+  },
+
+  // CTWANT 周刊王（官方 Google News Sitemap）
+  {
+    id: 'ctwant-news',
+    url: 'https://static.ctwant.com/sitemaps/news.xml',
+    scope: 'domestic',
+    countryCode: 'TW',
+    publisherId: 'ctwant',
+    publisherName: 'CTWANT 周刊王',
+    defaultCategory: 'society',
+    limit: 70,
+  },
+
+  // 太報 TaiSounds（官方 Google News Sitemap）
+  {
+    id: 'taisounds-news',
+    url: 'https://www.taisounds.com/newssitemap',
+    scope: 'domestic',
+    countryCode: 'TW',
+    publisherId: 'taisounds',
+    publisherName: '太報 TaiSounds',
+    defaultCategory: 'politics',
+    limit: 70,
+  },
+
+  // 經濟日報 Money UDN
+  {
+    id: 'money-udn-hot',
+    url: 'https://money.udn.com/rssfeed/news/1001/5590?ch=money',
+    scope: 'domestic',
+    countryCode: 'TW',
+    publisherId: 'money_udn',
+    publisherName: '經濟日報 Money UDN',
+    defaultCategory: 'stock',
+    limit: 40,
+  },
+  {
+    id: 'money-udn-main',
+    url: 'https://money.udn.com/rssfeed/news/1001/5588/5599?ch=money',
+    scope: 'domestic',
+    countryCode: 'TW',
+    publisherId: 'money_udn',
+    publisherName: '經濟日報 Money UDN',
+    defaultCategory: 'stock',
+    limit: 40,
+  },
+
+  // 鏡週刊 Mirror Media
+  {
+    id: 'mirrormedia-all',
+    url: 'https://www.mirrormedia.mg/rss/rss.xml',
+    scope: 'domestic',
+    countryCode: 'TW',
+    publisherId: 'mirrormedia',
+    publisherName: '鏡週刊 Mirror Media',
+    defaultCategory: 'society',
+    limit: 80,
+  },
+
+  // 天下雜誌 CommonWealth
+  {
+    id: 'cw-all',
+    url: 'https://www.cw.com.tw/RSS/cw_content.xml',
+    scope: 'domestic',
+    countryCode: 'TW',
+    publisherId: 'cw',
+    publisherName: '天下雜誌',
+    defaultCategory: 'stock',
+    limit: 30,
+  },
+
+  // INSIDE 硬塞的網路趨勢觀察
+  {
+    id: 'inside-tech',
+    url: 'https://www.inside.com.tw/feed/rss',
+    scope: 'domestic',
+    countryCode: 'TW',
+    publisherId: 'inside',
+    publisherName: 'INSIDE 硬塞的',
+    defaultCategory: 'tech',
+    limit: 25,
   },
 
   // ======================== 國外新聞 (依國家分類) ========================

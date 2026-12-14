@@ -166,6 +166,30 @@ async function fetchFeedXml(url, timeoutMs = 12000) {
   }
 }
 
+function parseNewsSitemapXml(xml) {
+  const $ = cheerio.load(xml, { xmlMode: true });
+  const items = [];
+  $('url').each((_, el) => {
+    const $el = $(el);
+    const link = $el.find('loc').first().text().trim();
+    const title =
+      $el.find('news\\:title').first().text().trim() ||
+      $el.find('title').first().text().trim();
+    const isoDate =
+      $el.find('news\\:publication_date').first().text().trim() ||
+      $el.find('lastmod').first().text().trim();
+    const imgLoc = $el.find('image\\:loc').first().text().trim();
+    if (!link || !title) return;
+    items.push({
+      link,
+      title,
+      isoDate,
+      mediaThumbnail: imgLoc ? [{ $: { url: imgLoc } }] : [],
+    });
+  });
+  return { items };
+}
+
 async function ingestFeed(feedConfig) {
   const retentionMs = feedConfig.scope === 'domestic' ? DOMESTIC_RETENTION_MS : INTL_RETENTION_MS;
   const cutoff = Date.now() - retentionMs;
@@ -173,7 +197,9 @@ async function ingestFeed(feedConfig) {
 
   try {
     const xml = await fetchFeedXml(feedConfig.url, 12000);
-    const feed = await rssParser.parseString(xml);
+    const feed = xml.includes('<urlset')
+      ? parseNewsSitemapXml(xml)
+      : await rssParser.parseString(xml);
     const items = (feed.items || []).slice(0, feedConfig.limit || 25);
     let inserted = 0;
     const newArticles = [];
