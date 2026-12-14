@@ -131,17 +131,13 @@ const stmts = {
   countAllActive: db.prepare(`
     SELECT COUNT(*) as total FROM articles
     WHERE (scope = 'domestic' AND published_at >= ?)
-       OR (scope = 'international' AND published_at >= ?)
-  `),
-  countAllAcg: db.prepare(`
-    SELECT COUNT(*) as total FROM articles
-    WHERE scope = 'acg' AND published_at >= ?
+       OR (scope != 'domestic' AND published_at >= ?)
   `),
   getLatestFetched: db.prepare(`
     SELECT id, title, summary, country_code, country_name, publisher_name, category, category_label, published_at, fetched_at
     FROM articles
     WHERE (scope = 'domestic' AND published_at >= ?)
-       OR (scope = 'international' AND published_at >= ?)
+       OR (scope != 'domestic' AND published_at >= ?)
     ORDER BY fetched_at DESC, published_at DESC
     LIMIT ?
   `),
@@ -199,19 +195,12 @@ function queryArticles(opts = {}) {
   } = opts;
 
   const { domCutoff, intlCutoff } = getCutoffPair(days);
-  const where = [];
-  const params = [];
+  const where = ["((scope = 'domestic' AND published_at >= ?) OR (scope != 'domestic' AND published_at >= ?))"];
+  const params = [domCutoff, intlCutoff];
 
-  if (scope === 'acg') {
-    where.push("scope = 'acg' AND published_at >= ?");
-    params.push(intlCutoff);
-  } else {
-    where.push("((scope = 'domestic' AND published_at >= ?) OR (scope = 'international' AND published_at >= ?))");
-    params.push(domCutoff, intlCutoff);
-    if (scope === 'domestic' || scope === 'international') {
-      where.push('scope = ?');
-      params.push(scope);
-    }
+  if (scope === 'domestic' || scope === 'international') {
+    where.push('scope = ?');
+    params.push(scope);
   }
 
   if (favoritesOnly) {
@@ -330,7 +319,7 @@ function queryArticles(opts = {}) {
 
 function getFacets(days = DOMESTIC_RETENTION_DAYS) {
   const { domCutoff, intlCutoff } = getCutoffPair(days);
-  const activeCond = "((scope = 'domestic' AND published_at >= ?) OR (scope = 'international' AND published_at >= ?))";
+  const activeCond = "((scope = 'domestic' AND published_at >= ?) OR (scope != 'domestic' AND published_at >= ?))";
 
   const byScope = db.prepare(`
     SELECT scope, COUNT(*) as count FROM articles WHERE ${activeCond} GROUP BY scope
@@ -380,35 +369,6 @@ function getFacets(days = DOMESTIC_RETENTION_DAYS) {
     byDomesticPublisher,
     byPublisherByCountry,
     byRegion,
-  };
-}
-
-function getAcgFacets(days = INTL_RETENTION_DAYS) {
-  const { intlCutoff } = getCutoffPair(days);
-  const byCategory = db.prepare(`
-    SELECT category, category_label, COUNT(*) as count
-    FROM articles WHERE scope = 'acg' AND published_at >= ?
-    GROUP BY category ORDER BY count DESC
-  `).all(intlCutoff);
-
-  const byRegion = db.prepare(`
-    SELECT country_code, country_name, COUNT(*) as count
-    FROM articles WHERE scope = 'acg' AND published_at >= ?
-    GROUP BY country_code ORDER BY count DESC
-  `).all(intlCutoff);
-
-  const byPublisher = db.prepare(`
-    SELECT publisher_id, publisher_name, country_code, COUNT(*) as count
-    FROM articles WHERE scope = 'acg' AND published_at >= ?
-    GROUP BY publisher_id ORDER BY count DESC
-  `).all(intlCutoff);
-
-  const totalRow = stmts.countAllAcg.get(intlCutoff);
-  return {
-    total: Number(totalRow ? totalRow.total : 0),
-    byCategory,
-    byRegion,
-    byPublisher,
   };
 }
 
@@ -482,7 +442,6 @@ module.exports = {
   toggleFavoriteCountry,
   queryArticles,
   getFacets,
-  getAcgFacets,
   getRecentForTrending,
   getRecentForCategoryTrending,
 };

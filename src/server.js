@@ -3,15 +3,12 @@ const dns = require('node:dns').promises;
 const net = require('node:net');
 const express = require('express');
 const { CATEGORIES, LIFE_SUBTOPICS, COUNTRIES, COUNTRY_MAP, DOMESTIC_PUBLISHERS, PUBLISHERS_BY_COUNTRY } = require('./config/sources');
-const { ACG_CATEGORIES, ACG_REGIONS, ACG_PUBLISHERS, ACG_VTUBER_AGENCIES, ACG_OFFICIAL_SOCIAL_LINKS } = require('./config/acgSources');
 const {
   stmts,
-  INTL_RETENTION_DAYS,
   getFavoriteCountryCodes,
   toggleFavoriteCountry,
   queryArticles,
   getFacets,
-  getAcgFacets,
 } = require('./db/database');
 const {
   runScrapeCycle,
@@ -19,7 +16,7 @@ const {
   startScheduler,
   getSchedulerStatus,
 } = require('./scraper/newsScraper');
-const { getTodayTrending, getAcgTrending } = require('./scraper/trending');
+const { getTodayTrending } = require('./scraper/trending');
 const { USER_AGENT } = require('./scraper/articleExtractor');
 
 const PORT = Number(process.env.PORT || 3456);
@@ -67,43 +64,6 @@ app.get('/api/trending', (req, res) => {
   try {
     const data = getTodayTrending();
     res.json(data);
-  } catch (err) {
-    res.status(500).json({ error: err.message });
-  }
-});
-
-// ==================== ACG / GAMING / ANIME / VTUBER MODE API ====================
-app.get('/api/acg/meta', (req, res) => {
-  try {
-    res.json({
-      categories: ACG_CATEGORIES,
-      regions: ACG_REGIONS,
-      publishers: ACG_PUBLISHERS,
-      vtuberAgencies: ACG_VTUBER_AGENCIES,
-      officialSocialLinks: ACG_OFFICIAL_SOCIAL_LINKS,
-      facets: getAcgFacets(INTL_RETENTION_DAYS),
-      trending: getAcgTrending(),
-      generatedAt: Date.now(),
-    });
-  } catch (err) {
-    res.status(500).json({ error: err.message });
-  }
-});
-
-app.get('/api/acg/articles', (req, res) => {
-  try {
-    const result = queryArticles({
-      scope: 'acg',
-      country: req.query.country || 'all',
-      category: req.query.category || 'all',
-      publisher: req.query.publisher || 'all',
-      days: Number(req.query.days) || INTL_RETENTION_DAYS,
-      q: req.query.q || '',
-      sort: req.query.sort || 'latest',
-      page: Number(req.query.page) || 1,
-      limit: Number(req.query.limit) || 24,
-    });
-    res.json(result);
   } catch (err) {
     res.status(500).json({ error: err.message });
   }

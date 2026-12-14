@@ -187,8 +187,7 @@ function computeTrendingForScope(scope, persist = false) {
 function refreshAllTrendScores() {
   const domestic = computeTrendingForScope('domestic', true);
   const international = computeTrendingForScope('international', true);
-  const acg = computeTrendingForScope('acg', true);
-  return { domestic, international, acg };
+  return { domestic, international };
 }
 
 function getTodayTrending() {
@@ -199,15 +198,7 @@ function getTodayTrending() {
   };
 }
 
-function getAcgTrending() {
-  return {
-    ...computeTrendingForScope('acg', false),
-    updatedAt: Date.now(),
-  };
-}
-
 module.exports = {
   refreshAllTrendScores,
   getTodayTrending,
-  getAcgTrending,
 };

@@ -22,16 +22,6 @@
         </div>
       </div>
 
-      <!-- Mode Switcher: General News vs Gaming & Anime Mode -->
-      <div class="mode-switcher" id="modeSwitcher" role="tablist" aria-label="模式切換">
-        <button type="button" class="mode-tab active" data-app-mode="general" role="tab" aria-selected="true">
-          📰 綜合新聞
-        </button>
-        <button type="button" class="mode-tab acg-tab" data-app-mode="acg" role="tab" aria-selected="false">
-          🎮 遊戲動漫
-        </button>
-      </div>
-
       <form class="header-search" id="searchForm">
         <span class="search-icon">🔍</span>
         <input
@@ -220,111 +210,6 @@
       </div>
 
       <div class="pagination" id="paginationBar"></div>
-    </section>
-
-    <!-- ==================== ACG / GAMING / ANIME / VTUBER MODE ==================== -->
-    <section class="acg-mode-root hidden" id="acgModeRoot" aria-label="遊戲動漫新聞模式">
-      <!-- ACG Mode Hero Banner -->
-      <div class="acg-hero-banner">
-        <div class="acg-hero-left">
-          <span class="acg-live-badge">ACG・GAMING・VTUBER MODE</span>
-          <h2>🎮 遊戲動漫・二次元・VTuber 快訊專區</h2>
-          <p>專收動畫新番、漫畫輕小說、電玩手遊、VTuber 與官方社群即時動態（每 5 分鐘自動更新）</p>
-        </div>
-        <div class="acg-hero-right">
-          <span class="acg-total-pill" id="acgTotalPill">載入中...</span>
-          <button type="button" class="btn-ghost small" data-app-mode="general">← 返回綜合新聞</button>
-        </div>
-      </div>
-
-      <!-- ACG Trending Section (collapsible) -->
-      <section class="trending-section acg-trending-section" id="acgTrendingSection" aria-label="動漫遊戲今日焦點">
-        <div class="section-header trending-header-clickable" id="acgTrendingHeader">
-          <div class="section-title-group">
-            <span class="acg-live-badge">ACG TRENDING</span>
-            <h2>🔥 遊戲動漫今日焦點</h2>
-          </div>
-          <button type="button" class="btn-ghost small trending-toggle-btn" id="acgTrendingToggleBtn" aria-expanded="true">
-            收合 ▴
-          </button>
-        </div>
-        <div class="acg-trending-body" id="acgTrendingBody">
-          <div class="hot-topics-bar" id="acgHotTopics">
-            <span class="topic-placeholder">正在整理今日動漫遊戲熱門話題...</span>
-          </div>
-          <div class="acg-trending-strip" id="acgTrendingList"></div>
-        </div>
-      </section>
-
-      <!-- ACG Official Social Section (X/Twitter & Facebook Quick Wall + Live Official Social Feeds) -->
-      <section class="acg-social-section" id="acgSocialSection" aria-label="官方社群快訊">
-        <div class="section-header trending-header-clickable" id="acgSocialHeader">
-          <div class="section-title-group">
-            <span class="acg-social-badge">OFFICIAL X / FB / CHANNELS</span>
-            <h2>🐦 官方推文捷徑 & 官頻即時動態</h2>
-          </div>
-          <button type="button" class="btn-ghost small trending-toggle-btn" id="acgSocialToggleBtn" aria-expanded="true">
-            收合 ▴
-          </button>
-        </div>
-
-        <div class="acg-social-body" id="acgSocialBody">
-          <div class="acg-social-wall" id="acgOfficialSocialWall"></div>
-          <p class="acg-social-note">
-            💡 說明：X (Twitter) 與 Facebook 平台目前不開放匿名自動爬蟲，因此上方提供各官方帳號一鍵直達捷徑，下方同步每 5 分鐘自動抓取開放官方社群動態（🦋 Bluesky 官帳、▶️ Hololive／任天堂 YouTube 官頻、Hololive 官方公告）。
-          </p>
-        </div>
-      </section>
-
-      <!-- ACG Filter Dock -->
-      <section class="filter-dock acg-filter-dock" id="acgFilterDock" aria-label="動漫遊戲篩選">
-        <div class="filter-group">
-          <div class="filter-label">
-            <span>🎯 動漫遊戲分類</span>
-            <div class="filter-label-controls">
-              <select id="acgSortSelect" class="mini-select" aria-label="動漫排序">
-                <option value="latest" selected>最新發布</option>
-                <option value="trending">熱門焦點</option>
-              </select>
-            </div>
-          </div>
-          <div class="category-pills" id="acgCategoryPills"></div>
-        </div>
-
-        <div class="filter-group">
-          <div class="filter-label">
-            <span>🌏 地區語言</span>
-          </div>
-          <div class="region-pills" id="acgRegionPills"></div>
-        </div>
-
-        <div class="filter-group">
-          <div class="filter-label">
-            <span>🏢 媒體與官方帳號</span>
-          </div>
-          <div class="publisher-pills" id="acgPublisherPills"></div>
-        </div>
-
-        <div class="active-filters-bar hidden" id="acgActiveFiltersBar">
-          <div class="active-chips" id="acgActiveFilterChips"></div>
-          <button type="button" class="btn-text-danger" id="acgResetFiltersBtn">重設動漫篩選</button>
-        </div>
-      </section>
-
-      <!-- ACG Articles Feed -->
-      <section class="feed-section" id="acgFeedSection" aria-label="動漫遊戲新聞列表">
-        <div class="feed-toolbar">
-          <div class="feed-stats" id="acgFeedStats">載入動漫遊戲新聞中...</div>
-        </div>
-        <div class="articles-grid" id="acgArticlesGrid"></div>
-        <div class="empty-state hidden" id="acgEmptyState">
-          <div class="empty-icon">🎮</div>
-          <h3>目前篩選條件下沒有符合的動漫遊戲新聞</h3>
-          <p>請放寬條件或切換其他分類查看。</p>
-          <button type="button" class="btn-primary" id="acgEmptyResetBtn">顯示全部動漫遊戲新聞</button>
-        </div>
-        <div class="pagination" id="acgPaginationBar"></div>
-      </section>
     </section>
   </main>
 

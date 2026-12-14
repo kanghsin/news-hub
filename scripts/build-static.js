@@ -4,25 +4,15 @@ const crypto = require('node:crypto');
 const zlib = require('node:zlib');
 const { CATEGORIES, LIFE_SUBTOPICS, COUNTRIES, DOMESTIC_PUBLISHERS, PUBLISHERS_BY_COUNTRY } = require('../src/config/sources');
 const {
-  ACG_CATEGORIES,
-  ACG_REGIONS,
-  ACG_PUBLISHERS,
-  ACG_VTUBER_AGENCIES,
-  ACG_OFFICIAL_SOCIAL_LINKS,
-  classifyAcgArticle,
-} = require('../src/config/acgSources');
-const {
   db,
   stmts,
   DOMESTIC_RETENTION_DAYS,
-  INTL_RETENTION_DAYS,
   getCutoffPair,
   pruneExpired,
   getFacets,
-  getAcgFacets,
 } = require('../src/db/database');
 const { runScrapeCycle, getSchedulerStatus } = require('../src/scraper/newsScraper');
-const { getTodayTrending, getAcgTrending } = require('../src/scraper/trending');
+const { getTodayTrending } = require('../src/scraper/trending');
 const { classifyArticle } = require('../src/scraper/classifier');
 const { cleanText, isEntireTextInvalid, stripNoiseLines } = require('../src/scraper/articleExtractor');
 
@@ -99,6 +89,7 @@ async function hydrateFromPreviousStore() {
     try {
       for (const r of rows) {
         if (!r || !r.id || !r.url || !r.title) continue;
+        if (r.scope === 'acg') continue;
         if (removedBlockedPubs.has(r.publisher_id)) continue;
         if (r.publisher_id === 'cbs' && /\/video\//i.test(r.url)) continue;
         const minTs = r.scope === 'domestic' ? domCutoff : intlCutoff;
@@ -118,22 +109,14 @@ async function hydrateFromPreviousStore() {
           continue;
         }
 
-        // Re-classify so newly added categories apply immediately to archived articles (keep ACG scope isolated)
-        const { category, categoryLabel } = r.scope === 'acg'
-          ? classifyAcgArticle({
-              title: cleanedTitle,
-              summary: cleanedSummary,
-              contentText: cleanedText,
-              defaultCategory: r.category || 'game',
-              isSocialFeed: r.category === 'social',
-            })
-          : classifyArticle({
-              title: cleanedTitle,
-              summary: cleanedSummary,
-              contentText: cleanedText,
-              defaultCategory: r.category || 'world',
-              scope: r.scope || 'international',
-            });
+        // Re-classify so newly added categories (like 氣象) apply immediately to archived articles
+        const { category, categoryLabel } = classifyArticle({
+          title: cleanedTitle,
+          summary: cleanedSummary,
+          contentText: cleanedText,
+          defaultCategory: r.category || 'world',
+          scope: r.scope || 'international',
+        });
 
         // Targeted re-queue ONLY for articles that truly need upgrading (never flood queue with already-good rows or failed paywalls!)
         const ev = Number(r.extractor_v || 0);
@@ -207,26 +190,17 @@ async function main() {
   fs.mkdirSync(CHUNKS_OUT_DIR, { recursive: true });
   fs.writeFileSync(path.join(DIST_DIR, '.nojekyll'), '', 'utf8');
 
-  // Query all active general news articles within retention window (Taiwan 21 days, International 14 days; safety ceiling 25,000)
+  // Query all active articles within retention window (Taiwan 21 days, International 14 days; safety ceiling 25,000)
   const { domCutoff, intlCutoff } = getCutoffPair(DOMESTIC_RETENTION_DAYS);
   const allRows = db
     .prepare(
       `SELECT * FROM articles
        WHERE (scope = 'domestic' AND published_at >= ?)
-          OR (scope = 'international' AND published_at >= ?)
+          OR (scope != 'domestic' AND published_at >= ?)
        ORDER BY published_at DESC
        LIMIT 25000`
     )
     .all(domCutoff, intlCutoff);
-
-  const acgRows = db
-    .prepare(
-      `SELECT * FROM articles
-       WHERE scope = 'acg' AND published_at >= ?
-       ORDER BY published_at DESC
-       LIMIT 6000`
-    )
-    .all(intlCutoff);
 
   const CHUNK_SIZE = 80;
   const listItems = [];
@@ -394,92 +368,19 @@ async function main() {
       `<script>window.__NEWS_HUB_STATIC__ = true; window.__NEWS_HUB_BOOT__ = ${safeJsonForScript(bootPayload)};</script>\n  <script>${appJs}</script>`
     );
 
-  // Build dedicated ACG static index, chunks (60 per chunk), and metadata (isolated from main news boot)
-  const ACG_CHUNK_SIZE = 60;
-  const acgListItems = [];
-  const acgChunks = [];
-  for (const row of acgRows) {
-    let images = [];
-    try {
-      images = JSON.parse(row.images_json || '[]');
-    } catch {
-      images = [];
-    }
-    const safeSummary = row.summary && !isEntireTextInvalid(row.summary) ? stripNoiseLines(row.summary).slice(0, 320) : '';
-    const safeText = row.content_text && !isEntireTextInvalid(row.content_text) ? stripNoiseLines(row.content_text) : '';
-    if (safeText.length < 15 && safeSummary.length < 15) continue;
-    const staticHtml = safeText ? rewriteHtmlForStatic(row.content_html) : '';
-
-    const acgIdx = acgListItems.length;
-    const acgChunkIdx = Math.floor(acgIdx / ACG_CHUNK_SIZE);
-
-    acgListItems.push({
-      id: row.id,
-      c: `acg-${acgChunkIdx}`,
-      url: row.url,
-      title: row.title,
-      summary: safeSummary.slice(0, 120),
-      cover_image: row.cover_image || '',
-      image_count: images.length || (row.cover_image ? 1 : 0),
-      scope: 'acg',
-      country_code: row.country_code,
-      country_name: row.country_name,
-      region: row.region,
-      publisher_id: row.publisher_id,
-      publisher_name: row.publisher_name,
-      category: row.category,
-      category_label: row.category_label,
-      published_at: row.published_at,
-      full_scraped: row.full_scraped,
-      trend_score: row.trend_score,
-    });
-
-    const compactFull = staticHtml
-      ? { h: staticHtml, w: safeText.length, i: images }
-      : { h: '', w: safeText.length, i: images, t: safeText };
-
-    if (!acgChunks[acgChunkIdx]) acgChunks[acgChunkIdx] = {};
-    acgChunks[acgChunkIdx][row.id] = compactFull;
-
-    storeRows.push({
-      ...row,
-      summary: safeSummary,
-      content_text: safeText,
-      content_html: staticHtml,
-      extractor_v: row.full_scraped !== 0 ? 5 : 0,
-    });
-  }
-
-  for (let idx = 0; idx < acgChunks.length; idx++) {
-    fs.writeFileSync(path.join(CHUNKS_OUT_DIR, `acg-${idx}.json`), JSON.stringify(acgChunks[idx] || {}), 'utf8');
-  }
-
-  const acgMeta = {
-    categories: ACG_CATEGORIES,
-    regions: ACG_REGIONS,
-    publishers: ACG_PUBLISHERS,
-    vtuberAgencies: ACG_VTUBER_AGENCIES,
-    officialSocialLinks: ACG_OFFICIAL_SOCIAL_LINKS,
-    facets: getAcgFacets(INTL_RETENTION_DAYS),
-    trending: getAcgTrending(),
-    generatedAt: now,
-  };
-
   fs.writeFileSync(path.join(DIST_DIR, 'index.html'), staticIndexHtml, 'utf8');
   fs.writeFileSync(path.join(DATA_OUT_DIR, 'meta.json'), JSON.stringify(meta), 'utf8');
   fs.writeFileSync(path.join(DATA_OUT_DIR, 'trending.json'), JSON.stringify(trending), 'utf8');
   fs.writeFileSync(path.join(DATA_OUT_DIR, 'articles-initial.json'), JSON.stringify(initialItems), 'utf8');
   fs.writeFileSync(path.join(DATA_OUT_DIR, 'articles.json'), JSON.stringify(listItems), 'utf8');
   fs.writeFileSync(path.join(CHUNKS_OUT_DIR, 'hot.json'), JSON.stringify(hotBundle), 'utf8');
-  fs.writeFileSync(path.join(DATA_OUT_DIR, 'acg-meta.json'), JSON.stringify(acgMeta), 'utf8');
-  fs.writeFileSync(path.join(DATA_OUT_DIR, 'acg-articles.json'), JSON.stringify(acgListItems), 'utf8');
 
   // Store rolling archive as gzipped JSON (~75% smaller than raw JSON, keeps GitHub Pages tiny even at 20,000+ articles)
   const storeGz = zlib.gzipSync(Buffer.from(JSON.stringify(storeRows)), { level: 6 });
   fs.writeFileSync(path.join(DATA_OUT_DIR, 'articles-store.json.gz'), storeGz);
 
   console.log(
-    `[BuildStatic] Done! Exported ${listItems.length} general + ${acgListItems.length} ACG articles (chunks: ${chunks.length}+${acgChunks.length}, htmlKB: ${Math.round(staticIndexHtml.length / 1024)}, storeGzMB: ${(storeGz.length / 1048576).toFixed(2)}, full-scraped: ${listItems.filter((a) => a.full_scraped === 1).length}) to dist/`
+    `[BuildStatic] Done! Exported ${listItems.length} articles (initial: ${initialItems.length}, inlineHot: ${Object.keys(inlineHot).length}, chunks: ${chunks.length}, hot: ${Object.keys(hotBundle).length}, htmlKB: ${Math.round(staticIndexHtml.length / 1024)}, storeGzMB: ${(storeGz.length / 1048576).toFixed(2)}, full-scraped: ${listItems.filter((a) => a.full_scraped === 1).length}) to dist/`
   );
   process.exit(0);
 }
