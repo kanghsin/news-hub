@@ -1,6 +1,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
+const zlib = require('node:zlib');
 const { CATEGORIES, LIFE_SUBTOPICS, COUNTRIES, DOMESTIC_PUBLISHERS, PUBLISHERS_BY_COUNTRY } = require('../src/config/sources');
 const {
   db,
@@ -38,102 +39,132 @@ function rewriteHtmlForStatic(html) {
 }
 
 /**
- * Optionally hydrate SQLite from the previously deployed GitHub Pages JSON snapshot
- * so the 14-day rolling archive persists across stateless GitHub Actions runs.
+ * Optionally hydrate SQLite from the previously deployed GitHub Pages snapshot
+ * (prefers compact .json.gz, falls back to legacy .json) so the full 21d/14d
+ * rolling archive persists across stateless GitHub Actions runs.
  */
 async function hydrateFromPreviousStore() {
   const prevUrl = process.env.PREV_STORE_URL;
   if (!prevUrl) return 0;
 
+  const gzUrl = prevUrl.endsWith('.gz') ? prevUrl : `${prevUrl}.gz`;
+  const candidates = prevUrl.endsWith('.gz') ? [gzUrl] : [gzUrl, prevUrl];
+
   try {
-    console.log(`[BuildStatic] Checking previous 14-day archive at ${prevUrl}...`);
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 15000);
-    const res = await fetch(`${prevUrl}?t=${Date.now()}`, { signal: controller.signal });
-    clearTimeout(timer);
-    if (!res.ok) {
-      console.log(`[BuildStatic] No existing archive found (HTTP ${res.status}), starting fresh.`);
-      return 0;
+    let rows = null;
+    for (const candidateUrl of candidates) {
+      console.log(`[BuildStatic] Checking previous archive at ${candidateUrl}...`);
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 30000);
+      try {
+        const res = await fetch(`${candidateUrl}?t=${Date.now()}`, { signal: controller.signal });
+        clearTimeout(timer);
+        if (!res.ok) {
+          console.log(`[BuildStatic] Archive not found at ${candidateUrl} (HTTP ${res.status}).`);
+          continue;
+        }
+        const rawBuf = Buffer.from(await res.arrayBuffer());
+        const isGzipBytes = rawBuf.length >= 2 && rawBuf[0] === 0x1f && rawBuf[1] === 0x8b;
+        const jsonStr = isGzipBytes ? zlib.gunzipSync(rawBuf).toString('utf8') : rawBuf.toString('utf8');
+        const parsed = JSON.parse(jsonStr);
+        if (Array.isArray(parsed)) {
+          rows = parsed;
+          console.log(
+            `[BuildStatic] Loaded ${rows.length} rows (${Math.round(rawBuf.length / 1024)} KB ${isGzipBytes ? 'gzipped' : 'raw'}) from ${candidateUrl}`
+          );
+          break;
+        }
+      } catch (e) {
+        clearTimeout(timer);
+        console.log(`[BuildStatic] Failed fetching ${candidateUrl}: ${e.message}`);
+      }
     }
-    const rows = await res.json();
+
     if (!Array.isArray(rows)) return 0;
 
     const { domCutoff, intlCutoff } = getCutoffPair(DOMESTIC_RETENTION_DAYS);
     const removedBlockedPubs = new Set(['zeit', 'nyt', 'sky_uk', 'marketwatch', 'lemonde']);
     let restored = 0;
-    for (const r of rows) {
-      if (!r || !r.id || !r.url || !r.title) continue;
-      if (removedBlockedPubs.has(r.publisher_id)) continue;
-      if (r.publisher_id === 'cbs' && /\/video\//i.test(r.url)) continue;
-      const minTs = r.scope === 'domestic' ? domCutoff : intlCutoff;
-      if (Number(r.published_at) < minTs) continue;
+    db.exec('BEGIN');
+    try {
+      for (const r of rows) {
+        if (!r || !r.id || !r.url || !r.title) continue;
+        if (removedBlockedPubs.has(r.publisher_id)) continue;
+        if (r.publisher_id === 'cbs' && /\/video\//i.test(r.url)) continue;
+        const minTs = r.scope === 'domestic' ? domCutoff : intlCutoff;
+        if (Number(r.published_at) < minTs) continue;
 
-      const cleanedTitle = cleanText(r.title);
-      const rawSummary = cleanText(r.summary || '');
-      const rawText = String(r.content_text || '').trim();
-      const isBadSummary = rawSummary.length > 0 && isEntireTextInvalid(rawSummary);
-      const isBadText = rawText.length > 0 && isEntireTextInvalid(rawText);
-      const cleanedSummary = isBadSummary ? '' : stripNoiseLines(rawSummary).slice(0, 320);
-      const cleanedText = isBadText ? '' : stripNoiseLines(rawText);
-      const cleanedHtml = isBadText ? '' : r.content_html || '';
+        const cleanedTitle = cleanText(r.title);
+        const rawSummary = cleanText(r.summary || '');
+        const rawText = String(r.content_text || '').trim();
+        const isBadSummary = rawSummary.length > 0 && isEntireTextInvalid(rawSummary);
+        const isBadText = rawText.length > 0 && isEntireTextInvalid(rawText);
+        const cleanedSummary = isBadSummary ? '' : stripNoiseLines(rawSummary).slice(0, 320);
+        const cleanedText = isBadText ? '' : stripNoiseLines(rawText);
+        const cleanedHtml = isBadText ? '' : r.content_html || '';
 
-      // Drop previously failed articles that have virtually no text at all
-      if (Number(r.full_scraped) === -1 && cleanedText.length < 25 && cleanedSummary.length < 25) {
-        continue;
+        // Drop previously failed articles that have virtually no text at all
+        if (Number(r.full_scraped) === -1 && cleanedText.length < 25 && cleanedSummary.length < 25) {
+          continue;
+        }
+
+        // Re-classify so newly added categories (like 氣象) apply immediately to archived articles
+        const { category, categoryLabel } = classifyArticle({
+          title: cleanedTitle,
+          summary: cleanedSummary,
+          contentText: cleanedText,
+          defaultCategory: r.category || 'world',
+          scope: r.scope || 'international',
+        });
+
+        // Targeted re-queue ONLY for articles that truly need upgrading (never flood queue with already-good rows or failed paywalls!)
+        const ev = Number(r.extractor_v || 0);
+        const isTruncatedTail = /(\.\.\.|…|\[…\])$/.test(cleanedText);
+        const alreadyCompleteYahoo =
+          r.publisher_id === 'yahoo_tw' &&
+          !isBadText &&
+          !isTruncatedTail &&
+          cleanedText.length >= 250 &&
+          cleanedHtml.includes('<p>');
+        const needsRescrape =
+          isBadText ||
+          (Number(r.full_scraped) === 0 && !alreadyCompleteYahoo) ||
+          (r.publisher_id === 'kbs' && (ev < 5 || cleanedText.includes('Cookie') || cleanedText.length < 130)) ||
+          (r.publisher_id === 'chosun' && ev < 5 && cleanedText.length < 400) ||
+          (r.publisher_id === 'rthk' && ev < 5) ||
+          (r.publisher_id === 'yahoo_tw' && (cleanedText.length < 180 || isTruncatedTail));
+
+        const info = stmts.insertArticle.run({
+          id: r.id,
+          url: r.url,
+          title: cleanedTitle,
+          summary: cleanedSummary,
+          content_html: cleanedHtml,
+          content_text: cleanedText,
+          images_json: typeof r.images_json === 'string' ? r.images_json : JSON.stringify(r.images || []),
+          cover_image: r.cover_image || '',
+          scope: r.scope || 'international',
+          country_code: r.country_code || 'INTL',
+          country_name: r.country_name || '全球綜合',
+          region: r.region || '全球',
+          publisher_id: r.publisher_id || 'unknown',
+          publisher_name: r.publisher_name || 'Unknown',
+          category,
+          category_label: categoryLabel,
+          published_at: Number(r.published_at) || Date.now(),
+          fetched_at: Number(r.fetched_at) || Date.now(),
+          full_scraped: needsRescrape ? 0 : alreadyCompleteYahoo ? 1 : Number(r.full_scraped) || 0,
+          trend_score: Number(r.trend_score) || 0,
+          keywords_json: typeof r.keywords_json === 'string' ? r.keywords_json : JSON.stringify(r.keywords || []),
+        });
+        if (info.changes > 0) restored++;
       }
-
-      // Re-classify so newly added categories (like 氣象) apply immediately to archived articles
-      const { category, categoryLabel } = classifyArticle({
-        title: cleanedTitle,
-        summary: cleanedSummary,
-        contentText: cleanedText,
-        defaultCategory: r.category || 'world',
-        scope: r.scope || 'international',
-      });
-
-      // Targeted re-queue ONLY for articles that truly need upgrading (never flood queue with already-good rows or failed paywalls!)
-      const ev = Number(r.extractor_v || 0);
-      const isTruncatedTail = /(\.\.\.|…|\[…\])$/.test(cleanedText);
-      const alreadyCompleteYahoo =
-        r.publisher_id === 'yahoo_tw' &&
-        !isBadText &&
-        !isTruncatedTail &&
-        cleanedText.length >= 250 &&
-        cleanedHtml.includes('<p>');
-      const needsRescrape =
-        isBadText ||
-        (Number(r.full_scraped) === 0 && !alreadyCompleteYahoo) ||
-        (r.publisher_id === 'kbs' && (ev < 5 || cleanedText.includes('Cookie') || cleanedText.length < 130)) ||
-        (r.publisher_id === 'chosun' && ev < 5 && cleanedText.length < 400) ||
-        (r.publisher_id === 'rthk' && ev < 5) ||
-        (r.publisher_id === 'yahoo_tw' && (cleanedText.length < 180 || isTruncatedTail));
-
-      const info = stmts.insertArticle.run({
-        id: r.id,
-        url: r.url,
-        title: cleanedTitle,
-        summary: cleanedSummary,
-        content_html: cleanedHtml,
-        content_text: cleanedText,
-        images_json: typeof r.images_json === 'string' ? r.images_json : JSON.stringify(r.images || []),
-        cover_image: r.cover_image || '',
-        scope: r.scope || 'international',
-        country_code: r.country_code || 'INTL',
-        country_name: r.country_name || '全球綜合',
-        region: r.region || '全球',
-        publisher_id: r.publisher_id || 'unknown',
-        publisher_name: r.publisher_name || 'Unknown',
-        category,
-        category_label: categoryLabel,
-        published_at: Number(r.published_at) || Date.now(),
-        fetched_at: Number(r.fetched_at) || Date.now(),
-        full_scraped: needsRescrape ? 0 : alreadyCompleteYahoo ? 1 : Number(r.full_scraped) || 0,
-        trend_score: Number(r.trend_score) || 0,
-        keywords_json: typeof r.keywords_json === 'string' ? r.keywords_json : JSON.stringify(r.keywords || []),
-      });
-      if (info.changes > 0) restored++;
+      db.exec('COMMIT');
+    } catch (txErr) {
+      db.exec('ROLLBACK');
+      throw txErr;
     }
-    console.log(`[BuildStatic] Restored ${restored} articles from previous 14-day archive.`);
+    console.log(`[BuildStatic] Restored ${restored} articles from previous archive.`);
     return restored;
   } catch (err) {
     console.log(`[BuildStatic] Skipped archive hydration: ${err.message}`);
@@ -158,7 +189,7 @@ async function main() {
   fs.mkdirSync(CHUNKS_OUT_DIR, { recursive: true });
   fs.writeFileSync(path.join(DIST_DIR, '.nojekyll'), '', 'utf8');
 
-  // Query all active articles (Taiwan 21 days, International 14 days)
+  // Query all active articles within retention window (Taiwan 21 days, International 14 days; safety ceiling 25,000)
   const { domCutoff, intlCutoff } = getCutoffPair(DOMESTIC_RETENTION_DAYS);
   const allRows = db
     .prepare(
@@ -166,11 +197,11 @@ async function main() {
        WHERE (scope = 'domestic' AND published_at >= ?)
           OR (scope != 'domestic' AND published_at >= ?)
        ORDER BY published_at DESC
-       LIMIT 6500`
+       LIMIT 25000`
     )
     .all(domCutoff, intlCutoff);
 
-  const CHUNK_SIZE = 60;
+  const CHUNK_SIZE = 80;
   const listItems = [];
   const storeRows = [];
   const fullById = new Map();
@@ -199,7 +230,7 @@ async function main() {
       c: chunkIdx,
       url: row.url,
       title: row.title,
-      summary: safeSummary.slice(0, 140),
+      summary: safeSummary.slice(0, 110),
       cover_image: row.cover_image || '',
       image_count: images.length || (row.cover_image ? 1 : 0),
       scope: row.scope,
@@ -342,10 +373,13 @@ async function main() {
   fs.writeFileSync(path.join(DATA_OUT_DIR, 'articles-initial.json'), JSON.stringify(initialItems), 'utf8');
   fs.writeFileSync(path.join(DATA_OUT_DIR, 'articles.json'), JSON.stringify(listItems), 'utf8');
   fs.writeFileSync(path.join(CHUNKS_OUT_DIR, 'hot.json'), JSON.stringify(hotBundle), 'utf8');
-  fs.writeFileSync(path.join(DATA_OUT_DIR, 'articles-store.json'), JSON.stringify(storeRows), 'utf8');
+
+  // Store rolling archive as gzipped JSON (~75% smaller than raw JSON, keeps GitHub Pages tiny even at 20,000+ articles)
+  const storeGz = zlib.gzipSync(Buffer.from(JSON.stringify(storeRows)), { level: 6 });
+  fs.writeFileSync(path.join(DATA_OUT_DIR, 'articles-store.json.gz'), storeGz);
 
   console.log(
-    `[BuildStatic] Done! Exported ${listItems.length} articles (initial: ${initialItems.length}, inlineHot: ${Object.keys(inlineHot).length}, chunks: ${chunks.length}, hot: ${Object.keys(hotBundle).length}, htmlKB: ${Math.round(staticIndexHtml.length / 1024)}, full-scraped: ${listItems.filter((a) => a.full_scraped === 1).length}) to dist/`
+    `[BuildStatic] Done! Exported ${listItems.length} articles (initial: ${initialItems.length}, inlineHot: ${Object.keys(inlineHot).length}, chunks: ${chunks.length}, hot: ${Object.keys(hotBundle).length}, htmlKB: ${Math.round(staticIndexHtml.length / 1024)}, storeGzMB: ${(storeGz.length / 1048576).toFixed(2)}, full-scraped: ${listItems.filter((a) => a.full_scraped === 1).length}) to dist/`
   );
   process.exit(0);
 }

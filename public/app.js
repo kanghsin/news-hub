@@ -552,7 +552,7 @@
 
       // STAGE 2 (Silent Background): preload hot full-articles chunk (0ms click!) + full 6,500 article index
       loadChunk('hot', bustCache);
-      fullArticlesPromise = fastFetchJson(`./data/articles.json${qs}`, 8000, 1)
+      fullArticlesPromise = fastFetchJson(`./data/articles.json${qs}`, 15000, 1)
         .then((fullArticles) => {
           if (!Array.isArray(fullArticles) || !fullArticles.length) return;
           applyStaticMetaAndArticles(state.meta || meta, fullArticles, true);
@@ -2273,7 +2273,7 @@
 
       // Silently hydrate remaining full index & hot chunk in the background (user already sees full page at 0ms!)
       loadChunk('hot', false);
-      fullArticlesPromise = fastFetchJson('./data/articles.json', 8000, 1)
+      fullArticlesPromise = fastFetchJson('./data/articles.json', 15000, 1)
         .then((fullArticles) => {
           if (!Array.isArray(fullArticles) || !fullArticles.length) return;
           applyStaticMetaAndArticles(state.meta || inlineBoot.meta, fullArticles, true);
