@@ -592,7 +592,8 @@
   // ==================== API / DATA FETCHERS ====================
   async function fetchMeta(bustCache = false) {
     if (IS_STATIC) {
-      const qs = bustCache ? `?t=${Date.now()}` : '';
+      const bootVer = window.__NEWS_HUB_BOOT__?.meta?.generatedAt || '';
+      const qs = bustCache ? `?t=${Date.now()}` : bootVer ? `?v=${bootVer}` : '';
       if (bustCache) {
         articleCache.clear();
         loadedChunks.clear();
@@ -2406,7 +2407,8 @@
     acgState.loading = true;
     try {
       if (IS_STATIC) {
-        const qs = bustCache ? `?t=${Date.now()}` : '';
+        const bootVer = window.__NEWS_HUB_BOOT__?.meta?.generatedAt || '';
+      const qs = bustCache ? `?t=${Date.now()}` : bootVer ? `?v=${bootVer}` : '';
         const [meta, articles] = await Promise.all([
           fastFetchJson(`./data/acg-meta.json${qs}`, 4000, 2),
           fastFetchJson(`./data/acg-articles.json${qs}`, 6000, 2),
@@ -2993,8 +2995,10 @@
       fetchArticles();
 
       // Silently hydrate remaining full index & hot chunk in the background (user already sees full page at 0ms!)
+      const bVer = inlineBoot.meta?.generatedAt || '';
+      const bQs = bVer ? `?v=${bVer}` : '';
       loadChunk('hot', false);
-      fullArticlesPromise = fastFetchJson('./data/articles.json', 15000, 1)
+      fullArticlesPromise = fastFetchJson(`./data/articles.json${bQs}`, 15000, 1)
         .then((fullArticles) => {
           if (!Array.isArray(fullArticles) || !fullArticles.length) return;
           applyStaticMetaAndArticles(state.meta || inlineBoot.meta, fullArticles, true);
