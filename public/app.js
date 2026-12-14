@@ -314,6 +314,8 @@
 
     if (state.sort === 'trending') {
       filtered.sort((a, b) => (b.trend_score || 0) - (a.trend_score || 0) || b.published_at - a.published_at);
+    } else if (state.sort === 'oldest') {
+      filtered.sort((a, b) => a.published_at - b.published_at);
     } else {
       filtered.sort((a, b) => b.published_at - a.published_at);
     }

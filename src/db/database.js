@@ -264,9 +264,12 @@ function queryArticles(opts = {}) {
 
   const whereSql = where.join(' AND ');
   const whereNoCatSql = whereWithoutCategory.join(' AND ');
-  const orderSql = sort === 'trending'
-    ? 'trend_score DESC, published_at DESC'
-    : 'published_at DESC';
+  const orderSql =
+    sort === 'trending'
+      ? 'trend_score DESC, published_at DESC'
+      : sort === 'oldest'
+        ? 'published_at ASC'
+        : 'published_at DESC';
 
   const safeLimit = Math.min(Math.max(Number(limit) || 24, 1), 100);
   const safePage = Math.max(Number(page) || 1, 1);
