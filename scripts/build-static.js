@@ -7,6 +7,7 @@ const {
   ACG_CATEGORIES,
   ACG_REGIONS,
   ACG_PUBLISHERS,
+  ACG_VTUBER_AGENCIES,
   ACG_OFFICIAL_SOCIAL_LINKS,
   classifyAcgArticle,
 } = require('../src/config/acgSources');
@@ -457,6 +458,7 @@ async function main() {
     categories: ACG_CATEGORIES,
     regions: ACG_REGIONS,
     publishers: ACG_PUBLISHERS,
+    vtuberAgencies: ACG_VTUBER_AGENCIES,
     officialSocialLinks: ACG_OFFICIAL_SOCIAL_LINKS,
     facets: getAcgFacets(INTL_RETENTION_DAYS),
     trending: getAcgTrending(),

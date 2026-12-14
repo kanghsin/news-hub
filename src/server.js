@@ -3,7 +3,7 @@ const dns = require('node:dns').promises;
 const net = require('node:net');
 const express = require('express');
 const { CATEGORIES, LIFE_SUBTOPICS, COUNTRIES, COUNTRY_MAP, DOMESTIC_PUBLISHERS, PUBLISHERS_BY_COUNTRY } = require('./config/sources');
-const { ACG_CATEGORIES, ACG_REGIONS, ACG_PUBLISHERS, ACG_OFFICIAL_SOCIAL_LINKS } = require('./config/acgSources');
+const { ACG_CATEGORIES, ACG_REGIONS, ACG_PUBLISHERS, ACG_VTUBER_AGENCIES, ACG_OFFICIAL_SOCIAL_LINKS } = require('./config/acgSources');
 const {
   stmts,
   INTL_RETENTION_DAYS,
@@ -79,6 +79,7 @@ app.get('/api/acg/meta', (req, res) => {
       categories: ACG_CATEGORIES,
       regions: ACG_REGIONS,
       publishers: ACG_PUBLISHERS,
+      vtuberAgencies: ACG_VTUBER_AGENCIES,
       officialSocialLinks: ACG_OFFICIAL_SOCIAL_LINKS,
       facets: getAcgFacets(INTL_RETENTION_DAYS),
       trending: getAcgTrending(),

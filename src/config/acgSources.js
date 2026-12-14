@@ -39,6 +39,7 @@ const ACG_PUBLISHERS = [
   { id: 'ann', name: 'Anime News Network', countryCode: 'GLOBAL', color: '#0284c7' },
   { id: 'siliconera', name: 'Siliconera', countryCode: 'GLOBAL', color: '#4f46e5' },
   // Official Social / Channel Live Feeds (Bluesky RSS & Official YouTube Atom)
+  { id: 'yt_milpro', name: 'ミリプロ 官方頻道', countryCode: 'JP', color: '#ec4899', isSocial: true, platform: 'youtube' },
   { id: 'yt_hololive', name: 'Hololive 官方頻道', countryCode: 'JP', color: '#ef4444', isSocial: true, platform: 'youtube' },
   { id: 'yt_nintendo', name: 'Nintendo 官方頻道', countryCode: 'JP', color: '#e11d48', isSocial: true, platform: 'youtube' },
   { id: 'bsky_automaton', name: 'AUTOMATON 官帳', countryCode: 'JP', color: '#0284c7', isSocial: true, platform: 'bluesky' },
@@ -213,6 +214,19 @@ const ACG_FEEDS = [
 
   // ==================== 官方社群即時快訊 (Bluesky 官帳 RSS / YouTube 官頻) ====================
   {
+    id: 'acg-yt-milpro',
+    url: 'https://www.youtube.com/feeds/videos.xml?channel_id=UCbntVBSebvO5zT3cQYIxbWQ',
+    scope: 'acg',
+    countryCode: 'JP',
+    countryName: '日本官方',
+    region: '日本官方',
+    publisherId: 'yt_milpro',
+    publisherName: '▶️ ミリプロ 官方頻道',
+    defaultCategory: 'vtuber',
+    isSocialFeed: true,
+    limit: 15,
+  },
+  {
     id: 'acg-yt-hololive',
     url: 'https://www.youtube.com/feeds/videos.xml?channel_id=UCJFZiqLMntJufDCHc6bQixg',
     scope: 'acg',
@@ -306,16 +320,170 @@ const ACG_FEEDS = [
 ];
 
 /**
- * Official X (Twitter) & Facebook quick-jump directory for one-tap official account monitoring.
- * (X & Facebook block anonymous server scraping without paid enterprise API keys, so we pair
- * live auto-scraped official social feeds above with 1-click official X/FB links here.)
+ * VTuber Agency -> Affiliated Talents Official X (Twitter) directory.
+ * Clicking an agency expands an interactive talent picker menu.
+ */
+const ACG_VTUBER_AGENCIES = [
+  {
+    id: 'milpro',
+    name: 'ミリプロ (Million Production)',
+    shortName: 'ミリプロ',
+    icon: '🎀',
+    color: '#ec4899',
+    officialHandle: '@Mil_Pro_',
+    officialX: 'https://x.com/Mil_Pro_',
+    officialSite: 'https://milpr.com/',
+    searchKeyword: 'ミリプロ',
+    groups: [
+      {
+        label: '0期生・創設成員',
+        talents: [
+          { name: '甘狼このみ', handle: '@AmakamiKonomi', url: 'https://x.com/AmakamiKonomi' },
+          { name: '小廻こま', handle: '@komawarikoma', url: 'https://x.com/komawarikoma' },
+        ],
+      },
+      {
+        label: 'ミリプロ SONA',
+        talents: [
+          { name: '音ノ乃のの', handle: '@_nonono_nono', url: 'https://x.com/_nonono_nono' },
+          { name: 'あくび・でもんすぺーど', handle: '@akubiu_uzz', url: 'https://x.com/akubiu_uzz' },
+          { name: '鹿乃まほろ', handle: '@kano_2525', url: 'https://x.com/kano_2525' },
+        ],
+      },
+      {
+        label: 'ミリプロ NOVA',
+        talents: [
+          { name: '音ノ瀬らこ', handle: '@otonoseraco', url: 'https://x.com/otonoseraco' },
+          { name: 'ゆらぎゆら', handle: '@_YuraYuragi', url: 'https://x.com/_YuraYuragi' },
+          { name: '虹深°ぬふ', handle: '@nijipukanuhu', url: 'https://x.com/nijipukanuhu' },
+          { name: '海琳あおい', handle: '@MitamaAoi', url: 'https://x.com/MitamaAoi' },
+        ],
+      },
+      {
+        label: 'ミリプロ UNI',
+        talents: [
+          { name: '眠雲ツクリ', handle: '@NemukumoTsukuri', url: 'https://x.com/NemukumoTsukuri' },
+          { name: '雨夜リズ', handle: '@amayoliz_', url: 'https://x.com/amayoliz_' },
+          { name: '夕霧レイ', handle: '@YugiriRay', url: 'https://x.com/YugiriRay' },
+          { name: '旋風マヨイ', handle: '@TsumujiMayoi', url: 'https://x.com/TsumujiMayoi' },
+        ],
+      },
+    ],
+  },
+  {
+    id: 'hololive_jp',
+    name: 'Hololive (ホロライブ JP)',
+    shortName: 'Hololive JP',
+    icon: '🔷',
+    color: '#06b6d4',
+    officialHandle: '@hololivetv',
+    officialX: 'https://x.com/hololivetv',
+    officialSite: 'https://hololive.hololivepro.com/',
+    searchKeyword: 'ホロライブ',
+    groups: [
+      {
+        label: '人氣所屬藝人（JP）',
+        talents: [
+          { name: '星街すいせい', handle: '@suisei_hosimati', url: 'https://x.com/suisei_hosimati' },
+          { name: 'さくらみこ', handle: '@sakuramiko35', url: 'https://x.com/sakuramiko35' },
+          { name: '白上フブキ', handle: '@shirakamifubuki', url: 'https://x.com/shirakamifubuki' },
+          { name: '兎田ぺこら', handle: '@usadapekora', url: 'https://x.com/usadapekora' },
+          { name: '宝鐘マリン', handle: '@houshoumarine', url: 'https://x.com/houshoumarine' },
+          { name: '戌神ころね', handle: '@inugamikorone', url: 'https://x.com/inugamikorone' },
+          { name: '猫又おかゆ', handle: '@nekomataokayu', url: 'https://x.com/nekomataokayu' },
+          { name: '大空スバル', handle: '@oozorasubaru', url: 'https://x.com/oozorasubaru' },
+          { name: '角巻わため', handle: '@tsunomakiwatame', url: 'https://x.com/tsunomakiwatame' },
+          { name: '常闇トワ', handle: '@tokoyamitowa', url: 'https://x.com/tokoyamitowa' },
+          { name: '雪花ラミィ', handle: '@yukihanalamy', url: 'https://x.com/yukihanalamy' },
+          { name: '博衣こより', handle: '@hakuikoyori', url: 'https://x.com/hakuikoyori' },
+          { name: 'ラプラス・ダークネス', handle: '@LaplusDarknesss', url: 'https://x.com/LaplusDarknesss' },
+          { name: '儒烏風亭らでん', handle: '@juufuuteiraden', url: 'https://x.com/juufuuteiraden' },
+        ],
+      },
+    ],
+  },
+  {
+    id: 'hololive_en',
+    name: 'Hololive English',
+    shortName: 'Hololive EN',
+    icon: '🌐',
+    color: '#0284c7',
+    officialHandle: '@hololive_En',
+    officialX: 'https://x.com/hololive_En',
+    officialSite: 'https://hololive.hololivepro.com/en/',
+    searchKeyword: 'hololive',
+    groups: [
+      {
+        label: '所屬藝人（EN）',
+        talents: [
+          { name: 'Mori Calliope', handle: '@moricalliope', url: 'https://x.com/moricalliope' },
+          { name: 'Takanashi Kiara', handle: '@takanashikiara', url: 'https://x.com/takanashikiara' },
+          { name: "Ninomae Ina'nis", handle: '@ninomaeinanis', url: 'https://x.com/ninomaeinanis' },
+          { name: 'Ouro Kronii', handle: '@ourokronii', url: 'https://x.com/ourokronii' },
+          { name: 'FUWAMOCO', handle: '@fuwamoco_en', url: 'https://x.com/fuwamoco_en' },
+          { name: 'Koseki Bijou', handle: '@kosekibijou', url: 'https://x.com/kosekibijou' },
+          { name: 'Nerissa Ravencroft', handle: '@nerissa_en', url: 'https://x.com/nerissa_en' },
+        ],
+      },
+    ],
+  },
+  {
+    id: 'nijisanji',
+    name: 'にじさんじ (彩虹社)',
+    shortName: 'にじさんじ',
+    icon: '🌈',
+    color: '#6366f1',
+    officialHandle: '@nijisanji_app',
+    officialX: 'https://x.com/nijisanji_app',
+    officialSite: 'https://www.nijisanji.jp/',
+    searchKeyword: 'にじさんじ',
+    groups: [
+      {
+        label: '人氣所屬藝人',
+        talents: [
+          { name: '葛葉', handle: '@Vamp_Kuzu', url: 'https://x.com/Vamp_Kuzu' },
+          { name: '叶', handle: '@Kanae_2434', url: 'https://x.com/Kanae_2434' },
+          { name: '壱百満天原サロメ', handle: '@1000000lome', url: 'https://x.com/1000000lome' },
+          { name: '剣持刀也', handle: '@rei_Toya_rei', url: 'https://x.com/rei_Toya_rei' },
+          { name: '月ノ美兎', handle: '@MitoTsukino', url: 'https://x.com/MitoTsukino' },
+          { name: '星川サラ', handle: '@Sara_Hoshikawa', url: 'https://x.com/Sara_Hoshikawa' },
+          { name: '笹木咲', handle: '@saku_sasaki', url: 'https://x.com/saku_sasaki' },
+          { name: '戌亥とこ', handle: '@inui_toko', url: 'https://x.com/inui_toko' },
+        ],
+      },
+    ],
+  },
+  {
+    id: 'vspo',
+    name: 'ぶいすぽっ！ (VSPO!)',
+    shortName: 'ぶいすぽっ！',
+    icon: '⚡',
+    color: '#8b5cf6',
+    officialHandle: '@Vspo77',
+    officialX: 'https://x.com/Vspo77',
+    officialSite: 'https://vspo.jp/',
+    searchKeyword: 'ぶいすぽ',
+    groups: [
+      {
+        label: '人氣所屬藝人',
+        talents: [
+          { name: '花芽すみれ', handle: '@sumire_kaga', url: 'https://x.com/sumire_kaga' },
+          { name: '胡桃のあ', handle: '@n0ah_kurumi', url: 'https://x.com/n0ah_kurumi' },
+          { name: '橘ひなの', handle: '@hinano_tachiba7', url: 'https://x.com/hinano_tachiba7' },
+          { name: '藍沢エマ', handle: '@Ema_Aizawa', url: 'https://x.com/Ema_Aizawa' },
+          { name: '紫宮るな', handle: '@Runa_shinomiya', url: 'https://x.com/Runa_shinomiya' },
+          { name: '紡木こかげ', handle: '@kokage_tsumugi', url: 'https://x.com/kokage_tsumugi' },
+          { name: '千燈ゆうひ', handle: '@yuuhi_sendo', url: 'https://x.com/yuuhi_sendo' },
+        ],
+      },
+    ],
+  },
+];
+
+/**
+ * Official X (Twitter) & Facebook quick-jump directory for games & anime publishers.
  */
 const ACG_OFFICIAL_SOCIAL_LINKS = [
-  // VTuber
-  { group: 'VTuber 官方', name: 'Hololive 官方', handle: '@hololivetv', platform: 'x', url: 'https://x.com/hololivetv' },
-  { group: 'VTuber 官方', name: 'Hololive EN', handle: '@hololive_En', platform: 'x', url: 'https://x.com/hololive_En' },
-  { group: 'VTuber 官方', name: 'にじさんじ 彩虹社', handle: '@nijisanji_app', platform: 'x', url: 'https://x.com/nijisanji_app' },
-  { group: 'VTuber 官方', name: 'VSPO! ぶいすぽっ！', handle: '@Vspo77', platform: 'x', url: 'https://x.com/Vspo77' },
   // Games
   { group: '遊戲大廠官方', name: '任天堂 Nintendo', handle: '@Nintendo', platform: 'x', url: 'https://x.com/Nintendo' },
   { group: '遊戲大廠官方', name: 'PlayStation JP', handle: '@PlayStation_jp', platform: 'x', url: 'https://x.com/PlayStation_jp' },
@@ -339,6 +507,8 @@ const ACG_RULES = {
     weight: 1.5,
     keywords: [
       'vtuber', 'v皮', 'hololive', 'ホロライブ', 'nijisanji', 'にじさんじ', '彩虹社', 'vspo', 'ぶいすぽ',
+      'ミリプロ', 'million production', '甘狼このみ', '音ノ乃のの', 'あくび・でもんすぺーど', '音ノ瀬らこ',
+      'ゆらぎゆら', '小廻こま', '眠雲ツクリ', '雨夜リズ', '虹深°ぬふ', '海琳あおい', '夕霧レイ', '旋風マヨイ', '鹿乃まほろ',
       'cover corp', 'anycolor', '虛擬主播', '虛擬youtuber', '星街彗星', '星街すいせい', '兔田佩克拉', '兎田ぺこら',
       '寶鐘瑪琳', '宝鐘マリン', '白上吹雪', '湊阿庫婭', '葛葉', '叶', '壱百満天原', '虛擬偶像', '初音未來', '初音ミク',
     ],
@@ -413,6 +583,7 @@ module.exports = {
   ACG_REGIONS,
   ACG_PUBLISHERS,
   ACG_FEEDS,
+  ACG_VTUBER_AGENCIES,
   ACG_OFFICIAL_SOCIAL_LINKS,
   classifyAcgArticle,
 };

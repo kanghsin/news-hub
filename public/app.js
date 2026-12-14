@@ -64,6 +64,7 @@
     sort: 'latest',
     page: 1,
     limit: 24,
+    activeAgencyId: null,
   };
 
   const els = {
@@ -2434,13 +2435,100 @@
 
   function renderAcgOfficialSocialWall() {
     if (!els.acgOfficialSocialWall || !acgState.meta) return;
+    const agencies = acgState.meta.vtuberAgencies || [];
     const links = acgState.meta.officialSocialLinks || [];
+
+    // 1. VTuber Agencies interactive talent X picker
+    let vtuberHtml = '';
+    if (agencies.length) {
+      const selectedAgency = agencies.find((a) => a.id === acgState.activeAgencyId) || null;
+      const agencyBtns = agencies
+        .map((a) => {
+          const totalTalents = (a.groups || []).reduce((sum, g) => sum + (g.talents?.length || 0), 0);
+          const isOpen = acgState.activeAgencyId === a.id;
+          return `
+            <button
+              type="button"
+              class="vtuber-agency-btn ${isOpen ? 'active' : ''}"
+              style="--agency-color:${a.color || '#8b5cf6'};"
+              data-vtuber-agency="${esc(a.id)}"
+              aria-expanded="${isOpen ? 'true' : 'false'}"
+            >
+              <span>${a.icon || '🎤'}</span>
+              <span>${esc(a.shortName || a.name)}</span>
+              <span class="agency-count">(${totalTalents}人) ${isOpen ? '▴' : '▾'}</span>
+            </button>`;
+        })
+        .join('');
+
+      let drawerHtml = '';
+      if (selectedAgency) {
+        const groupsHtml = (selectedAgency.groups || [])
+          .map(
+            (g) => `
+            <div>
+              <div class="vtuber-talent-group-label">${esc(g.label)}</div>
+              <div class="vtuber-talent-grid">
+                ${(g.talents || [])
+                  .map(
+                    (t) => `
+                  <a class="acg-social-chip platform-x" href="${esc(t.url)}" target="_blank" rel="noopener noreferrer">
+                    <span class="soc-icon">𝕏</span>
+                    <span>${esc(t.name)}</span>
+                    <span class="soc-handle">${esc(t.handle)}</span>
+                  </a>`
+                  )
+                  .join('')}
+              </div>
+            </div>`
+          )
+          .join('');
+
+        drawerHtml = `
+          <div class="vtuber-talent-drawer" style="--agency-color:${selectedAgency.color || '#8b5cf6'};">
+            <div class="vtuber-drawer-header">
+              <div class="vtuber-drawer-title">
+                <span>${selectedAgency.icon || '🎤'}</span>
+                <span>${esc(selectedAgency.name)} — 所屬藝人官方推特</span>
+              </div>
+              <div class="vtuber-drawer-actions">
+                <a class="acg-social-chip platform-x" href="${esc(selectedAgency.officialX)}" target="_blank" rel="noopener noreferrer">
+                  <span class="soc-icon">𝕏</span>
+                  <span>事務所官帳</span>
+                  <span class="soc-handle">${esc(selectedAgency.officialHandle)}</span>
+                </a>
+                ${
+                  selectedAgency.officialSite
+                    ? `<a class="btn-ghost small" href="${esc(selectedAgency.officialSite)}" target="_blank" rel="noopener noreferrer">🌐 官網 ↗</a>`
+                    : ''
+                }
+                ${
+                  selectedAgency.searchKeyword
+                    ? `<button type="button" class="btn-ghost small" data-acg-topic="${esc(selectedAgency.searchKeyword)}">🔍 看相關快訊</button>`
+                    : ''
+                }
+                <button type="button" class="btn-ghost small" data-vtuber-agency="${esc(selectedAgency.id)}">收合 ✕</button>
+              </div>
+            </div>
+            ${groupsHtml}
+          </div>`;
+      }
+
+      vtuberHtml = `
+        <div class="acg-social-group">
+          <div class="acg-social-group-title">🎤 VTuber 事務所（點選公司展開所屬藝人官方 X / 推特選單）</div>
+          <div class="vtuber-agency-row">${agencyBtns}</div>
+          ${drawerHtml}
+        </div>`;
+    }
+
+    // 2. Games & Anime official X / Facebook links
     const groups = new Map();
     for (const item of links) {
       if (!groups.has(item.group)) groups.set(item.group, []);
       groups.get(item.group).push(item);
     }
-    els.acgOfficialSocialWall.innerHTML = [...groups.entries()]
+    const otherGroupsHtml = [...groups.entries()]
       .map(
         ([groupName, items]) => `
         <div class="acg-social-group">
@@ -2460,6 +2548,8 @@
         </div>`
       )
       .join('');
+
+    els.acgOfficialSocialWall.innerHTML = vtuberHtml + otherGroupsHtml;
   }
 
   function renderAcgTrending() {
@@ -2783,6 +2873,13 @@
     const modeBtn = e.target.closest('[data-app-mode]');
     if (modeBtn) {
       switchAppMode(modeBtn.dataset.appMode);
+      return;
+    }
+    const agencyBtn = e.target.closest('[data-vtuber-agency]');
+    if (agencyBtn) {
+      const id = agencyBtn.dataset.vtuberAgency;
+      acgState.activeAgencyId = acgState.activeAgencyId === id ? null : id;
+      renderAcgOfficialSocialWall();
       return;
     }
     const acgCat = e.target.closest('[data-acg-category]');

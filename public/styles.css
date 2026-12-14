@@ -2330,6 +2330,95 @@ a {
   line-height: 1.5;
 }
 
+/* VTuber Agency Interactive Talent X Menu */
+.vtuber-agency-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.vtuber-agency-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 13px;
+  border-radius: 999px;
+  font-size: 0.82rem;
+  font-weight: 800;
+  background: var(--surface-alt);
+  border: 1.5px solid var(--border);
+  color: var(--text);
+  cursor: pointer;
+  transition: transform 0.14s ease, border-color 0.14s ease, background 0.14s ease, box-shadow 0.14s ease;
+}
+
+.vtuber-agency-btn:hover {
+  transform: translateY(-1px);
+  border-color: var(--agency-color, #8b5cf6);
+}
+
+.vtuber-agency-btn.active {
+  background: var(--agency-color, #8b5cf6);
+  border-color: var(--agency-color, #8b5cf6);
+  color: #fff;
+  box-shadow: 0 4px 12px rgba(139, 92, 246, 0.28);
+}
+
+.vtuber-agency-btn .agency-count {
+  font-size: 0.72rem;
+  opacity: 0.82;
+  font-weight: 600;
+}
+
+.vtuber-talent-drawer {
+  margin-top: 10px;
+  padding: 14px 16px;
+  border-radius: 14px;
+  background: var(--surface-alt);
+  border: 1.5px solid var(--agency-color, rgba(139, 92, 246, 0.4));
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.vtuber-drawer-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--border);
+}
+
+.vtuber-drawer-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.94rem;
+  font-weight: 800;
+}
+
+.vtuber-drawer-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.vtuber-talent-group-label {
+  font-size: 0.76rem;
+  font-weight: 800;
+  color: var(--text-muted);
+  margin-bottom: 6px;
+}
+
+.vtuber-talent-grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
 .badge-cat.cat-game { background: rgba(79, 70, 229, 0.92); }
 .badge-cat.cat-anime { background: rgba(219, 39, 119, 0.92); }
 .badge-cat.cat-manga { background: rgba(217, 119, 6, 0.92); }
