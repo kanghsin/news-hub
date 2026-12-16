@@ -190,17 +190,150 @@ async function main() {
   fs.mkdirSync(CHUNKS_OUT_DIR, { recursive: true });
   fs.writeFileSync(path.join(DIST_DIR, '.nojekyll'), '', 'utf8');
 
-  // Query all active articles within retention window (Taiwan 21 days, International 14 days; safety ceiling 25,000)
+  // Query all active articles within retention window (Taiwan 21 days, International 14 days)
   const { domCutoff, intlCutoff } = getCutoffPair(DOMESTIC_RETENTION_DAYS);
-  const allRows = db
+  const rawRows = db
     .prepare(
       `SELECT * FROM articles
        WHERE (scope = 'domestic' AND published_at >= ?)
           OR (scope != 'domestic' AND published_at >= ?)
-       ORDER BY published_at DESC
-       LIMIT 25000`
+       ORDER BY published_at DESC`
     )
     .all(domCutoff, intlCutoff);
+
+  /**
+   * Smart stratified retention + Yahoo TW duplicate cleanup:
+   * - Removes Yahoo TW articles that duplicate a direct Taiwan outlet (TVBS/SETN/LTN/CNA/ETtoday/etc.)
+   * - Last 48 hours: keeps ALL unique articles (with sensible 48h wire caps on yahoo_tw/yonhap/chosun)
+   * - Days 3..21 (TW) & Days 3..14 (Intl): preserves top representative articles EVERY day per country
+   *   so the archive truly spans 14-21 days without hitting memory/storage ceilings.
+   */
+  function normalizeTitleKey(title) {
+    return String(title || '')
+      .replace(/^(快訊|獨家|獨|影|圖|不斷更新|最新|即時)[／/》:：\s]+/g, '')
+      .replace(/【[^】]{1,16}】/g, '')
+      .replace(/[^\u4e00-\u9fffa-zA-Z0-9]/g, '')
+      .toLowerCase()
+      .slice(0, 22);
+  }
+
+  function dayKeyUtc8(ts) {
+    const d = new Date(Number(ts) + 8 * 3600 * 1000);
+    return d.toISOString().slice(0, 10);
+  }
+
+  // Pass 1: Build direct Taiwan title index to deduplicate Yahoo TW syndicated copies
+  const directTwTitles = new Set();
+  for (const r of rawRows) {
+    if (r.country_code === 'TW' && r.publisher_id !== 'yahoo_tw') {
+      const k = normalizeTitleKey(r.title);
+      if (k.length >= 8) directTwTitles.add(k);
+    }
+  }
+
+  const dedupedRows = [];
+  let dupYahooDropped = 0;
+  for (const r of rawRows) {
+    if (r.country_code === 'TW' && r.publisher_id === 'yahoo_tw') {
+      const k = normalizeTitleKey(r.title);
+      if (k.length >= 8 && directTwTitles.has(k)) {
+        dupYahooDropped++;
+        continue;
+      }
+    }
+    dedupedRows.push(r);
+  }
+
+  // Pass 2: Split into recent 48h vs older Days 3..21
+  const nowMs = Date.now();
+  const recentCutoff = nowMs - 48 * 60 * 60 * 1000;
+  const recent48hCaps = { yahoo_tw: 1200, yonhap: 500, chosun: 500 };
+  const recentPubCounts = {};
+  const kept = [];
+  const olderTwByDay = new Map();
+  const olderIntlByDay = new Map();
+
+  for (const r of dedupedRows) {
+    if (Number(r.published_at) >= recentCutoff) {
+      const cap = recent48hCaps[r.publisher_id];
+      if (cap) {
+        const cur = recentPubCounts[r.publisher_id] || 0;
+        if (cur >= cap) continue;
+        recentPubCounts[r.publisher_id] = cur + 1;
+      }
+      kept.push(r);
+    } else {
+      const dk = dayKeyUtc8(r.published_at);
+      const bucketMap = r.scope === 'domestic' ? olderTwByDay : olderIntlByDay;
+      if (!bucketMap.has(dk)) bucketMap.set(dk, []);
+      bucketMap.get(dk).push(r);
+    }
+  }
+
+  // Days 3..21 Taiwan: up to 450/day (max 75 per publisher/day), ranked by importance & direct source
+  for (const dayList of olderTwByDay.values()) {
+    dayList.sort(
+      (a, b) =>
+        (Number(b.trend_score) || 0) - (Number(a.trend_score) || 0) ||
+        (b.publisher_id !== 'yahoo_tw' ? 1 : 0) - (a.publisher_id !== 'yahoo_tw' ? 1 : 0) ||
+        (Number(b.full_scraped) || 0) - (Number(a.full_scraped) || 0) ||
+        Number(b.published_at) - Number(a.published_at)
+    );
+    const pubDayCnt = {};
+    let dayKept = 0;
+    for (const r of dayList) {
+      if (dayKept >= 450) break;
+      const pc = pubDayCnt[r.publisher_id] || 0;
+      if (pc >= 75) continue;
+      pubDayCnt[r.publisher_id] = pc + 1;
+      kept.push(r);
+      dayKept++;
+    }
+  }
+
+  // Days 3..14 International: up to 380/day (max 45 per country/day), ranked by importance
+  for (const dayList of olderIntlByDay.values()) {
+    dayList.sort(
+      (a, b) =>
+        (Number(b.trend_score) || 0) - (Number(a.trend_score) || 0) ||
+        (Number(b.full_scraped) || 0) - (Number(a.full_scraped) || 0) ||
+        Number(b.published_at) - Number(a.published_at)
+    );
+    const countryDayCnt = {};
+    let dayKept = 0;
+    for (const r of dayList) {
+      if (dayKept >= 380) break;
+      const cc = countryDayCnt[r.country_code] || 0;
+      if (cc >= 45) continue;
+      countryDayCnt[r.country_code] = cc + 1;
+      kept.push(r);
+      dayKept++;
+    }
+  }
+
+  kept.sort((a, b) => Number(b.published_at) - Number(a.published_at));
+  const allRows = kept.slice(0, 24000);
+  const keptIds = new Set(allRows.map((r) => r.id));
+
+  // Sync SQLite with kept set so getFacets() and getTodayTrending() reflect exact exported articles
+  const delStmt = db.prepare('DELETE FROM articles WHERE id = ?');
+  db.exec('BEGIN');
+  let prunedOverflow = 0;
+  try {
+    for (const r of rawRows) {
+      if (!keptIds.has(r.id)) {
+        delStmt.run(r.id);
+        prunedOverflow++;
+      }
+    }
+    db.exec('COMMIT');
+  } catch (e) {
+    db.exec('ROLLBACK');
+    throw e;
+  }
+  console.log(
+    `[BuildStatic] Stratified retention: raw=${rawRows.length} -> kept=${allRows.length} (dedupedYahoo=${dupYahooDropped}, trimmedHighVol=${prunedOverflow - dupYahooDropped}, olderTwDays=${olderTwByDay.size}, olderIntlDays=${olderIntlByDay.size})`
+  );
 
   const CHUNK_SIZE = 80;
   const listItems = [];
